@@ -27,7 +27,10 @@ class Robot:
         self.engine = type("E", (), {"gallery": ["محمود", "وحيد"]})()   # الأسماء المسجلة
 
     def say(self, m): self.calls.append(("say", m))
-    def look(self, d, dur, hold=None): self.calls.append(("look", d, round(dur, 2))); return True, dur
+    def look(self, d, dur, hold=None, max_seconds=None): self.calls.append(("look", d, round(dur, 2))); return True, dur
+    def search_360(self): self.calls.append(("search_360",)); return True, 4.5, {"id": 1, "name": "محمود", "area": 0.1}
+    def return_to_saved(self): self.calls.append(("return_to_saved",)); return True
+    def calibrate_ptz(self): self.calls.append(("calibrate_ptz",)); return {"ok": True, "pan_min": -4.0, "pan_max": 4.0}
     def center(self): self.calls.append(("center",)); return True
     def faces_now(self): return [{"id": i, "name": n, "cx": x, "cy": 0.5, "area": 0.05} for i, n, x in self.faces]
     def track(self, tid): return next((Track(i, n, x) for i, n, x in self.faces if i == tid), None)
@@ -69,6 +72,11 @@ def run(phrase, partner=("الضيف", 1), faces=((1, "", 0.3), (2, "وحيد", 
 if __name__ == "__main__":
     run("بص يمين")
     run("بص شمال شوية")
+    run("وراك")
+    run("قدامك")
+    run("دور عليا")
+    run("ارجع لمكانك")
+    run("اعرف حدود الكاميرا")
     run("ارجع في النص")
     run("بصلي", partner=("وحيد", 2), faces=((1, "محمود", 0.3), (2, "وحيد", 0.8)))
     run("بصلي", partner=("الضيف", 1), faces=((1, "", 0.3), (2, "وحيد", 0.8)))          # الصاحب مش متعرف → بيتسجل

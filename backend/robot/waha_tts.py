@@ -65,6 +65,18 @@ def _safe(name: str) -> str:
 
 EDGE_WAIT = float(os.getenv("TTS_EDGE_WAIT", "4.0"))   # ثواني نستناها لـ edge قبل ما نشغّل Piper بالتوازي
 OFFLINE = os.getenv("WAHA_OFFLINE", "").lower() in ("1", "true", "yes")   # اللابتوب من غير إنترنت → Piper بس
+TTS_PROVIDER = os.getenv("WAHA_TTS_PROVIDER", "auto").strip().lower()       # auto | elevenlabs | edge | piper
+
+
+def _engine_order(prefer_piper: bool) -> list[str]:
+    """ترتيب محركات النطق حسب إعداد المستخدم (سحابي أولًا أو محلي فقط)."""
+    if TTS_PROVIDER in ("elevenlabs", "eleven"):
+        return ["eleven"]
+    if TTS_PROVIDER == "edge":
+        return ["edge"]
+    if TTS_PROVIDER == "piper":
+        return ["piper"]
+    return ["piper"] if OFFLINE else (["piper", "eleven", "edge"] if prefer_piper else ["eleven", "edge", "piper"])
 
 
 def _synth_edge(text: str, mp3: Path, out_wav: Path):
@@ -168,7 +180,7 @@ def synth(text: str, out_wav: Path, prefer_piper: bool = False) -> str | None:
         except Exception:  # noqa: BLE001
             return None
 
-    order = ["piper"] if OFFLINE else (["piper", "eleven", "edge"] if prefer_piper else ["eleven", "edge", "piper"])
+    order = _engine_order(prefer_piper)
     for p in tmp.values():
         Path(str(p) + ".wav").unlink(missing_ok=True)
         p.unlink(missing_ok=True)

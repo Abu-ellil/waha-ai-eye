@@ -41,6 +41,16 @@ AMOUNT = {"شويه": 0.6, "شوي": 0.6, "شوية": 0.6, "كمان": 1.0, "ب�
           "كتير": 1.8, "كثير": 1.8, "قوي": 1.8, "كبير": 1.8}
 RIGHT = {"يمين", "يميننا", "يمينك", "يمينكم", "يمينه", "يمينو", "right"}
 LEFT = {"شمال", "شمالنا", "شمالك", "شمالكم", "شماله", "شمالو", "يسار", "يسارنا", "left"}
+# «وراك / قدامك» = لفّة 180° (مش مجرد نظر لجانب). «قدام» لوحده لسه يعني «ارجع في النص».
+TURN_180_WORDS = {"وراك", "وراي", "ورايا", "خلفك", "خلف", "back", "behind",
+                  "قدامك", "قدامي", "امامك", "امام", "front", "forward"}
+# «دور عليا» = لفّ 360° بالتصوير لحد ما يلاقي وجه (مش مجرد تركيز على وجه موجود)
+SPIN_WORDS = {"دور عليا", "دور علي", "استدير عليا", "استدير علي", "دور حولين", "لف حولين",
+              "دور على الصوت", "دور لحد ما تلاقي حد", "لف عليا", "لف ليا", "دور في الكادر"}
+GO_BACK_WORDS = {"ارجع لمكانك", "رجع لمكانك", "رجع زي ما كنت", "ارجع زي ما كنت", "ارجع لآخر مكان",
+                 "رجع لآخر مكان", "ارجع لآخر دوران", "رجع لآخر دوران", "ارجع للوضع اللي كان"}
+CALIB_WORDS = {"اعرف حدود الكاميرا", "اعرف حدودك", "جرّب حدودك", "جرب حدودك", "اتعلّم حدود الكاميرا",
+               "اتعلم حدود الكاميرا", "عايز تعرف حدودك"}
 UP = {"فوق", "فوقاني", "up"}
 DOWN = {"تحت", "تحتاني", "down"}
 MINE = {"يميني", "يمينك", "شمالي", "شمالك", "يساري"}          # يمين المتكلم مش يمين الكادر
@@ -90,7 +100,7 @@ def _strip(w: str, prefixes=("ال", "بال", "لل", "ولل", "وبال", "و
 
 @dataclass
 class Command:
-    kind: str = "none"                 # look | center | look_at_me | look_at | talk_to | talk_prev | intro | intro_side | look_side | self | call_owner | help | none
+    kind: str = "none"                 # look | turn180 | spin | go_back | calibrate | center | look_at_me | look_at | talk_to | talk_prev | intro | intro_side | look_side | self | call_owner | help | none
     direction: str | None = None       # RIGHT / LEFT / UP / DOWN
     amount: float = 1.0                # مضاعف مدة الحركة
     side: str | None = None            # right / left في إحداثيات الكادر
@@ -176,6 +186,22 @@ def parse(text: str, known: list[str] | None = None, owner: str | None = None,
     t = " ".join(bn)
     owner_n = _norm(owner) if owner else None
 
+    # --- «دور عليا»: لفّ 360° لحد ما يلاقي وجه ---
+    if t in SPIN_WORDS:
+        return Command("spin", rest=text)
+    # --- «ارجع لمكانك»: رجوع لآخر مسار دوران معروف ---
+    if t in GO_BACK_WORDS:
+        return Command("go_back", rest=text)
+    # --- «اعرف حدودك»: معايرة حدود المحرك ---
+    if t in CALIB_WORDS:
+        return Command("calibrate", rest=text)
+
+    # --- «وراك» / «قدامك»: لفّة 180° (قبل قاعدة «قدام» = النص) ---
+    if len(bn) <= 3:
+        core = [w for w in bn if not _is_verb(w, LOOK_VERBS) and not _is_verb(w, {"دور", "استدير"})]
+        if len(core) == 1 and core[0] in TURN_180_WORDS:
+            return Command("turn180", direction="RIGHT", amount=amount, rest=text)
+
     # --- التعريف بالنفس: «دا انا» / «انا محمود» / «اسمي محمود» ---
     i = 0
     self_first = False
@@ -218,7 +244,7 @@ def parse(text: str, known: list[str] | None = None, owner: str | None = None,
 
     # --- بصلي / تعالى هنا ---
     if t in {"بصلي", "بصلى", "بص ليا", "بص لي", "بص لى", "بص عليا", "بص هنا", "شوفلي", "شوف ليا", "تعالى",
-             "تعالي", "تعالى هنا", "تعالي هنا", "ارجعلي", "ارجع ليا", "ارجع هنا", "بص على", "لف عليا", "لف ليا",
+             "تعالي", "تعالى هنا", "تعالي هنا", "ارجعلي", "ارجع ليا", "ارجع هنا", "بص على",
              "شوف هنا", "ابصلي", "ابص ليا"}:
         return Command("look_at_me", rest=text)
 
@@ -254,7 +280,8 @@ def parse(text: str, known: list[str] | None = None, owner: str | None = None,
     return Command("none", rest=text or "")
 
 
-HELP_TEXT = ("أنا بفهم: بص يمين، بص شمال، بص فوق، بص تحت، ارجع في النص، بصلي، بص على اسم، كلم اسم، "
+HELP_TEXT = ("أنا بفهم: بص يمين، بص شمال، بص فوق، بص تحت، وراك، قدامك، دور عليا (لف 360 لحد ما ألاقيك)، "
+             "ارجع في النص، بصلي، بص على اسم، كلم اسم، "
              "دا فلان أو اللي على اليمين دا فلان عشان أسجله وأكلمه، ولو الضيف قال عايز محمود برجعلك.")
 
 
@@ -322,6 +349,31 @@ class Director:
         base = C.LOOK_STEP if cmd.direction in ("RIGHT", "LEFT") else C.LOOK_TILT
         ok, _ = self.robot.look(cmd.direction, base * cmd.amount, hold=C.LOOK_HOLD)
         self._say("تمام" if ok else "مش قادر أحرك الكاميرا")
+
+    def _turn180(self, cmd: Command):
+        # لفّة كاملة — لازم نتجاوز حدّ «أقصى مدة حركة» المخصّص للتتبع العادي
+        duration = C.TURN_180_S * cmd.amount
+        ok, _ = self.robot.look(cmd.direction, duration, hold=C.LOOK_HOLD, max_seconds=duration)
+        self._say("لفّيت 180" if ok else "مش قادر ألفّ الكاميرا")
+
+    def _spin(self, cmd: Command):
+        found, _, face = self.robot.search_360()
+        if not found:
+            self._say("لفّيت دورة كاملة ومفيش حد قدّام")
+            return
+        name = (face or {}).get("name") or ""
+        self._say(f"لاقيتك{' يا ' + name if name else ''}")
+
+    def _go_back(self, cmd: Command):
+        ok = self.robot.return_to_saved()
+        self._say("رجعت لآخر مكان" if ok else "مش قادر أرجع أكتر — الكاميرا وصلت للحد")
+
+    def _calibrate(self, cmd: Command):
+        d = self.robot.calibrate_ptz()
+        if d.get("ok"):
+            self._say(f"عرفت حدود الكاميرا: من {d['pan_min']:.1f} لـ {d['pan_max']:.1f} ثانية")
+        else:
+            self._say("ماقدرتش أجرب الحدود دلوقتي")
 
     def _center(self, cmd: Command):
         if self.robot.faces_now():

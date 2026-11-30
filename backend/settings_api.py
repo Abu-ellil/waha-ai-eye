@@ -58,6 +58,29 @@ RESTART_LEVEL = {"none": 0, "robot": 1, "core": 2, "app": 3}
 RESTART_LABEL = {"none": "", "robot": "إعادة تشغيل الروبوت", "core": "إعادة تشغيل Core", "app": "إعادة تشغيل كاملة"}
 _pending_restart: set[str] = set()   # المفاتيح اللي اتغيرت في الجلسة دي ومحتاجة إعادة تشغيل
 
+# مزوّدو السحابة المتوافقون مع OpenAI Chat Completions — اختيار مزوّد بيملّي العنوان والموديل
+CLOUD_PRESETS: dict[str, dict[str, str]] = {
+    "custom":     {"base": "", "model": "", "label": "مخصص (رابط يدوي)"},
+    "openai":     {"base": "https://api.openai.com/v1", "model": "gpt-4o-mini", "label": "OpenAI"},
+    "gemini":     {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-2.5-flash", "label": "Google Gemini"},
+    "groq":       {"base": "https://api.groq.com/openai/v1", "model": "llama-3.3-70b-versatile", "label": "Groq"},
+    "openrouter": {"base": "https://openrouter.ai/api/v1", "model": "google/gemini-2.0-flash-001", "label": "OpenRouter"},
+    "deepseek":   {"base": "https://api.deepseek.com/v1", "model": "deepseek-chat", "label": "DeepSeek"},
+    "mistral":    {"base": "https://api.mistral.ai/v1", "model": "mistral-small-latest", "label": "Mistral"},
+}
+
+
+def cloud_config() -> dict[str, str]:
+    """العنوان/الموديل/المفتاح الفعليين للسحابة. المفتاح ما بيتعرضش في أي رد API."""
+    preset = (os.getenv("CLOUD_PROVIDER", "custom") or "custom").strip().lower()
+    conf = CLOUD_PRESETS.get(preset, CLOUD_PRESETS["custom"])
+    base = (os.getenv("CLOUD_BASE_URL", "") or conf["base"]).rstrip("/")
+    model = (os.getenv("CLOUD_MODEL", "") or conf["model"]).strip()
+    key = (os.getenv("CLOUD_API_KEY", "") or "").strip()
+    if preset == "gemini" and not key:
+        key = (os.getenv("GEMINI_API_KEY", "") or "").strip()
+    return {"provider": preset, "base": base, "model": model, "key": key, "label": conf["label"]}
+
 
 # ============================================================================ مخطط الإعدادات
 def _f(key: str, label: str, type: str = "str", default: str = "", help: str = "", options: list[str] | None = None,
@@ -72,6 +95,8 @@ SECTIONS: list[dict] = [
     dict(id="general", title="عام", icon="settings", fields=[
         _f("AI_PROVIDER", "محرك المحادثة", "select", "hybrid", "hybrid: المحلي الأول ولو فشل → السحابي · local: المزوّد المحلي بس (LM Studio/Ollama/llama.cpp) · cloud: السحابي بس",
            ["hybrid", "local", "cloud"], {"hybrid": "Hybrid (محلي ← سحابي)", "local": "محلي فقط", "cloud": "سحابي فقط"}, group="المحادثة"),
+        _f("CLOUD_PROVIDER", "مزوّد السحابة", "select", "custom", "بيملّي CLOUD_BASE_URL و CLOUD_MODEL تلقائيًا — تقدر تعدّلهم بعدين في «المزوّدون والمفاتيح»",
+           list(CLOUD_PRESETS), {k: v["label"] for k, v in CLOUD_PRESETS.items()}, group="المحادثة"),
         _f("WAHA_SYSTEM_PROMPT", "شخصية المساعد (System Prompt)", "text", DEFAULT_SYSTEM_PROMPT,
            "التعليمات الأساسية اللي بيتشاور عليها النموذج في كل رد", group="المحادثة"),
         _f("HERMES_ENABLED", "تفعيل جسر Hermes Agent", "bool", "true", "المحادثة عبر Hermes API (محرك «Hermes Agent» في تبويب المحادثة)", group="المحادثة"),
@@ -116,12 +141,14 @@ SECTIONS: list[dict] = [
         _f("LLAMACPP_MODELS_DIR", "llama.cpp — مجلد موديلات GGUF", "path", "D:\\AI-Models\\Models", "بيتمسح recursively عشان جدول الموديلات. لو مش موجود بنجرب مجلد LM Studio", group="llama.cpp"),
         _f("LLAMACPP_AUTOSTART", "llama.cpp — تشغيل تلقائي مع المشغّل", "bool", "false", "يشغّل llama-server بـ LLAMACPP_MODEL في نافذة «WAHA llama.cpp» مع كل تشغيل للمشغّل", restart="app", group="llama.cpp"),
         _f("CLOUD_BASE_URL", "السحابي — عنوان الخادم", "url", "https://api.openai.com/v1", "أي خدمة متوافقة مع OpenAI API (OpenAI، Groq، OpenRouter، Z.AI ...)", group="السحابي", placeholder="https://api.openai.com/v1"),
-        _f("CLOUD_API_KEY", "السحابي — مفتاح API", "password", "", "", secret=True, group="السحابي", placeholder="sk-..."),
+        _f("CLOUD_API_KEY", "السحابي — مفتاح API", "password", "", "مفتاح عام لأي مزوّد متوافق مع OpenAI", secret=True, group="السحابي", placeholder="sk-..."),
+        _f("GEMINI_API_KEY", "Gemini — مفتاح API", "password", "", "لو اخترت Google Gemini كمزوّد سحابي — يُستخدم بدل CLOUD_API_KEY", secret=True, group="السحابي", placeholder="AIza..."),
         _f("VISION_BASE_URL", "الرؤية — عنوان الخادم", "url", "", "فاضي = نفس LM Studio", group="الرؤية", placeholder="http://127.0.0.1:1234/v1"),
         _f("VISION_API_KEY", "الرؤية — مفتاح", "password", "", "", secret=True, group="الرؤية"),
         _f("HERMES_BASE_URL", "Hermes — عنوان API Server", "url", "http://127.0.0.1:8642", "", group="Hermes Agent", placeholder="http://127.0.0.1:8642"),
         _f("HERMES_API_KEY", "Hermes — مفتاح", "password", "", "", secret=True, group="Hermes Agent"),
-        _f("ELEVENLABS_KEY", "ElevenLabs — مفتاح API", "password", "", "لو فارغ هيقرأ ELEVENLABS_API_KEY من .env بروفايل Hermes (el-waha)", restart="core", secret=True, group="ElevenLabs", placeholder="sk_..."),
+        _f("ELEVENLABS_KEY", "ElevenLabs — مفتاح API", "password", "", "لو فارغ هيقرأ ELEVENLABS_API_KEY من هنا أو من بروفايل Hermes (el-waha)", restart="core", secret=True, group="ElevenLabs", placeholder="sk_..."),
+        _f("ELEVENLABS_API_KEY", "ElevenLabs — مفتاح (اسم بديل)", "password", "", "نفس المفتاح — مفيد لو .env بتاعك بيستخدم الاسم ده", restart="core", secret=True, group="ElevenLabs", placeholder="sk_..."),
     ]),
     dict(id="servers", title="الخوادم والشبكة", icon="server", fields=[
         _f("WAHA_PORT", "بورت الـ Core", "int", "8765", "بيتقرا من المشغّل عند التشغيل. الواجهة بتتظبط لوحدها", restart="app", min=1024, max=65535, group="WAHA Core", unit="port"),
@@ -152,6 +179,14 @@ SECTIONS: list[dict] = [
         _f("ROBOT_FPS", "معدل معالجة الفريمات", "float", "12", "أعلى = استجابة أسرع وحمولة أعلى على المعالج", restart="core", min=2, max=60, step="1", unit="fps", group="الأداء"),
         _f("ROBOT_LOOK_STEP", "مدة حركة «بص يمين/شمال»", "float", "0.9", "", restart="core", min=0.1, max=10, step="0.1", unit="ث", group="التوجيه بالصوت"),
         _f("ROBOT_LOOK_TILT", "مدة حركة «بص فوق/تحت»", "float", "0.6", "", restart="core", min=0.1, max=10, step="0.1", unit="ث", group="التوجيه بالصوت"),
+        _f("ROBOT_TURN_180_S", "مدة لفّة 180° («وراك» / «قدامك»)", "float", "6.0", "زوّدها لو الكاميرا مابلفّتش دورة كاملة، ونقّصها لو بيزوّد", restart="core", min=1, max=20, step="0.5", unit="ث", group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_STEP_S", "خطوة لفّة 360° («دور عليا»)", "float", "1.5", "طول كل نبضة دوران قبل فحص الوجوه", restart="core", min=0.3, max=8, step="0.1", unit="ث", group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_SETTLE_S", "انتظار ثبات البث بعد كل خطوة", "float", "1.2", "لازم يتساوى تقريبًا مع تأخير RTSP عشان ما يعتبرش كادر قديم", restart="core", min=0, max=5, step="0.1", unit="ث", group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_MAX_S", "حد أقصى لبحث 360°", "float", "30", "بيقف بعده لو مفيش وجه", restart="core", min=5, max=120, step="1", unit="ث", group="التوجيه بالصوت"),
+        _f("ROBOT_VOICE_SPIN", "اللفّ لما أسمع كلام", "bool", "true", "أي كلام ومفيش وجه قدّام → يلف 360° لحد ما يلاقي المتكلّم", restart="core", group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_STALL_DELTA", "حساسية اكتشاف حد المحرك", "float", "3.0", "لو فرق الصورة بعد الحركة أقل من القيمة دي → الكاميرا وصلت للحد وهيعكس. زوّدها لو الكاميرا بتلف فعليًا بس بيعتبرها وصلت للحد", restart="core", min=0.2, max=10, step="0.1", group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_STALL_HITS", "محاولات قبل عكس الاتجاه", "int", "2", "بيمنع عكس الاتجاه بسبب كادر راكد أو إضاءة ثابتة", restart="core", min=1, max=6, group="التوجيه بالصوت"),
+        _f("ROBOT_SPIN_STALL_PX", "أقل إزاحة صورة تثبت الحركة", "float", "1.0", "مقارنة الصورة بعد الحركة (phase correlation) — قلّلها لو الكاميرا بتحرك شوية ومابيتكشفش", restart="core", min=0.2, max=10, step="0.1", group="التوجيه بالصوت"),
         _f("ROBOT_LOOK_HOLD", "ثبات بعد أمر النظر", "float", "8", "قد إيه يفضل ثابت قبل ما يرجع يتتبع الوجوه", restart="core", min=1, max=120, step="1", unit="ث", group="التوجيه بالصوت"),
         _f("ROBOT_FAST_REGISTER", "بصمات التسجيل السريع", "int", "4", "عدد البصمات اللي بتتاخد لما تقول «دا فلان»", restart="core", min=1, max=20, group="التوجيه بالصوت"),
         _f("ROBOT_SIDE_VIEW", "منظور «اليمين/الشمال»", "select", "image", "image = زي ما يظهر في الكادر · user = زي ما بيشوفه اللي بيتكلم", ["image", "user"],
@@ -191,6 +226,8 @@ SECTIONS: list[dict] = [
            {"pc": "سماعة الجهاز (افتراضي)", "camera": "سماعة الكاميرا", "auto": "تلقائي (كاميرا ← جهاز)"}, restart="core", group="الإخراج"),
         _f("ROBOT_TALK_BACKEND", "طريقة البث لسماعة الكاميرا", "select", "auto", "", ["auto", "rtsp", "hcnetsdk"],
            {"auto": "تلقائي", "rtsp": "RTSP", "hcnetsdk": "HCNetSDK"}, restart="core", group="الإخراج"),
+        _f("WAHA_TTS_PROVIDER", "محرك النطق المفضل", "select", "auto", "auto: ElevenLabs ← Edge ← Piper · elevenlabs/edge: سحابي · piper: محلي 100%",
+           ["auto", "elevenlabs", "edge", "piper"], {"auto": "تلقائي (سحابي ← محلي)", "elevenlabs": "ElevenLabs (سحابي)", "edge": "Microsoft Edge (سحابي)", "piper": "Piper (محلي)"}, restart="core", group="محركات النطق"),
         _f("TTS_EDGE_WAIT", "انتظار Edge-TTS قبل Piper", "float", "4.0", "لو edge تأخر أكتر من كده بيشغّل Piper بالتوازي", restart="core", min=0, max=30, step="0.5", unit="ث", group="محركات النطق"),
         _f("PIPER_PYTHON", "Python بتاع Piper", "path", "", "بيئة Python اللي فيها piper-tts ( Jarvis AR غالبًا)", restart="core", group="محركات النطق"),
         _f("PIPER_VOICE", "صوت Piper (.onnx)", "path", "", "ملف الصوت الأوفلاين", restart="core", group="محركات النطق"),
@@ -200,7 +237,7 @@ SECTIONS: list[dict] = [
     ]),
 ]
 FIELD_INDEX: dict[str, dict] = {f["key"]: {**f, "section": s["id"]} for s in SECTIONS for f in s["fields"]}
-SECRET_KEYS = {k for k, f in FIELD_INDEX.items() if f["secret"]} | {"EZVIZ_CODE", "WAHA_ROBOT_RTSP", "CLOUD_API_KEY", "LOCAL_API_KEY", "VISION_API_KEY", "HERMES_API_KEY", "ELEVENLABS_KEY", "ELEVENLABS_API_KEY"}
+SECRET_KEYS = {k for k, f in FIELD_INDEX.items() if f["secret"]} | {"EZVIZ_CODE", "WAHA_ROBOT_RTSP", "CLOUD_API_KEY", "GEMINI_API_KEY", "LOCAL_API_KEY", "VISION_API_KEY", "HERMES_API_KEY", "ELEVENLABS_KEY", "ELEVENLABS_API_KEY"}
 
 
 # ============================================================================ أدوات .env
@@ -788,11 +825,19 @@ def test_target(payload: TestPayload):
             t0 = time.time()
             ms = _ollama_models()
             return {"ok": True, "message": f"Ollama بيستجيب — {len(ms)} موديل: {', '.join(m['id'] for m in ms) or '—'}", "latency_ms": round((time.time() - t0) * 1000), "models": [m["id"] for m in ms]}
-        if t == "cloud":
-            key = os.getenv("CLOUD_API_KEY", "").strip()
+        if t in ("cloud", "gemini"):
+            if t == "gemini":
+                conf = CLOUD_PRESETS["gemini"]
+                base, model, label = conf["base"], conf["model"], conf["label"]
+                key = (os.getenv("GEMINI_API_KEY", "") or os.getenv("CLOUD_API_KEY", "")).strip()
+            else:
+                cfg = cloud_config()
+                base, model, label, key = cfg["base"], cfg["model"], cfg["label"], cfg["key"]
             if not key:
-                return {"ok": False, "message": "مفيش CLOUD_API_KEY محفوظ."}
-            return _test_llm(_base("CLOUD_BASE_URL", "https://api.openai.com/v1"), key, os.getenv("CLOUD_MODEL", ""), "السحابي")
+                return {"ok": False, "message": f"مفيش مفتاح {label} محفوظ."}
+            if not base:
+                return {"ok": False, "message": "مفيش عنوان سحابي — اختر مزوّد من القائمة أو اكتب CLOUD_BASE_URL."}
+            return _test_llm(base, key, model, label)
         if t == "vision":
             key = os.getenv("VISION_API_KEY", "") or os.getenv("LOCAL_API_KEY", "")
             return _test_llm(_base("VISION_BASE_URL") or _base("LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1"), key, os.getenv("VISION_MODEL", ""), "الرؤية")

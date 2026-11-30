@@ -11,6 +11,7 @@ from ._deps import load_deps
 load_deps()
 from .config import *  # noqa: F403
 from waha_sound import SoundScanner  # noqa: E402
+from . import ptz_state  # noqa: E402
 
 log = lambda msg: None
 
@@ -242,6 +243,14 @@ class Follower:
         self.focus_name: str | None = None
         self.focus_track: int | None = None
         self.net_pan = 0.0            # صافي حركة الـ Pan اليدوية (ثواني) من آخر مرة كنا متمركزين على وجه
+        # حالة الدوران محفوظة على الديسك: الكاميرا ليها حد ميكانيكي ولازم نعرف نرجع عكس
+        saved = ptz_state.load()
+        self.net_pan = float(saved.get("pan_s", 0.0))
+        self.last_spin_dir = saved.get("last_direction", "RIGHT")
+        self.blocked_dirs = set(saved.get("blocked", []))
+        self.pan_min = saved.get("pan_min")
+        self.pan_max = saved.get("pan_max")
+        self.calibrated = bool(saved.get("calibrated"))
         if sound_scan and ptz is not None and audio is not None:
             self.scanner = SoundScanner(
                 ptz, audio, gain_x=PTZ_GAIN_X, on_move=self._sound_move_settling)
@@ -262,9 +271,11 @@ class Follower:
         self.focus_name = name
         self.focus_track = track_id
 
-    def gaze(self, direction: str, duration: float, hold: float = 0.0, reason: str = "أمر صوتي"):
+    def gaze(self, direction: str, duration: float, hold: float = 0.0, reason: str = "أمر صوتي",
+             max_seconds: float | None = None):
         """حركة يدوية مباشرة (يمين/شمال/فوق/تحت) مع تعليق التتبع التلقائي بعدها.
-        بيرجّع (ok, المدة الفعلية). بيستنى المحرك لو مشغول لحد ثانيتين."""
+        بيرجّع (ok, المدة الفعلية). بيستنى المحرك لو مشغول لحد ثانيتين.
+        max_seconds = حد أعلى مخصّص للفّة 180° (التتبع العادي محدود بـ PTZ_MAX_MOVE*2)."""
         if self.ptz is None:
             return False, 0.0
         if direction not in ("RIGHT", "LEFT", "UP", "DOWN"):
@@ -282,13 +293,21 @@ class Follower:
             self.scanner.mode = "idle"
             self.scanner.queue = []
             self.scanner.after = None
-        duration = max(PTZ_MIN_MOVE / 2, min(PTZ_MAX_MOVE * 2, duration))
+            self.scanner.goal = None
+            # حدث الصوت اللي أدّى للأمر متحسبش مرّة تانية بعد ما الـ hold يخلص
+            if self.scanner.audio is not None:
+                self.scanner.last_events = self.scanner.audio.events
+        cap = PTZ_MAX_MOVE * 2 if max_seconds is None else max_seconds
+        duration = max(PTZ_MIN_MOVE / 2, min(cap, duration))
         if not self.ptz.move(direction, duration, PTZ_SPEED):
             return False, 0.0
         if self.scanner is not None:
             self.scanner.note_manual_move(direction, duration)
         sign = {"RIGHT": 1, "LEFT": -1}.get(direction, 0)
         self.net_pan += sign * duration
+        self.last_spin_dir = direction
+        self._clear_block(direction)
+        self._persist_pan()
         self.predicted = None
         self.moves += 1
         now = time.time()
@@ -296,6 +315,276 @@ class Follower:
         self._mark_settling(now, duration)
         self.hold(max(hold, duration + 0.4), reason)
         return True, duration
+
+    # ---- حدود الدوران: نتتبّع آخر مسار ونعرف نرجع عكس ----
+    def _persist_pan(self):
+        ptz_state.save(self.net_pan, self.last_spin_dir, self.blocked_dirs,
+                       self.pan_min, self.pan_max)
+
+    @staticmethod
+    def _frame_sig(frame_fn):
+        try:
+            frame, _ = frame_fn()
+        except Exception:  # noqa: BLE001
+            return None
+        if frame is None:
+            return None
+        small = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+        return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+    @staticmethod
+    def _shift_px(before, after):
+        """إزاحة الصورة أفقيًا + ثقة القياس (phase correlation — أثبت من فرق البكسل)."""
+        try:
+            win = cv2.createHanningWindow((before.shape[1], before.shape[0]), cv2.CV_32F)
+            (dx, _dy), response = cv2.phaseCorrelate(before, after, win)
+            return abs(float(dx)), float(response)
+        except Exception:  # noqa: BLE001
+            return 0.0, 0.0
+
+    def _did_move(self, frame_fn, before):
+        """الـ ACK معناه إن الأمر اتبلغ مش إن المحرك تحرّك — بنقارن إزاحة الصورة."""
+        if frame_fn is None or before is None:
+            return True
+        after = self._frame_sig(frame_fn)
+        if after is None:
+            return True
+        shift, response = self._shift_px(before, after)
+        if response < 0.08:                 # قياس غير موثوق → نثق في الـ ACK
+            return True
+        if shift >= SPIN_STALL_PX:
+            return True
+        # إزاحة صفر مع فرق سطوع بسيط (ضوضاء/إضاءة) → كمان حركة حقيقية
+        return float(np.abs(after - before).mean()) >= SPIN_STALL_DELTA
+
+    @staticmethod
+    def _opposite(d):
+        return "LEFT" if d == "RIGHT" else "RIGHT"
+
+    def _block_direction(self, d):
+        self.blocked_dirs.add(d)
+        self._persist_pan()
+        log(f"⛔ PTZ وصل للحد في {d} — هيكمل عكس")
+
+    def _clear_block(self, d):
+        if d in self.blocked_dirs:
+            self.blocked_dirs.discard(d)
+            self._persist_pan()
+
+    def _cancel_sound_scan(self):
+        if self.scanner is None:
+            return
+        self.scanner.mode = "idle"
+        self.scanner.queue = []
+        self.scanner.after = None
+        self.scanner.goal = None
+        if self.scanner.audio is not None:
+            self.scanner.last_events = self.scanner.audio.events
+
+    def _at_limit(self, direction):
+        if not self.calibrated:
+            return False
+        if direction == "RIGHT" and self.pan_max is not None:
+            return self.net_pan >= self.pan_max - 0.05
+        if direction == "LEFT" and self.pan_min is not None:
+            return self.net_pan <= self.pan_min + 0.05
+        return False
+
+    def _probe_limit(self, direction, frame_fn, step, budget):
+        """يلفّ في اتجاه لحد ما الصورة تثبت إن المحرك ما تحرّكش (وصل للحد)."""
+        stalls = 0
+        t0 = time.time()
+        while time.time() - t0 < budget:
+            t1 = time.time()
+            while self.ptz.busy and time.time() - t1 < 2.0:
+                time.sleep(0.05)
+            if self.ptz.busy:
+                break
+            self.hold(step + SPIN_SETTLE_S + 0.8, "معايرة حدود PTZ")
+            before = self._frame_sig(frame_fn) if frame_fn else None
+            if not self.ptz.move(direction, step, PTZ_SPEED):
+                break
+            self._mark_settling(time.time(), step)
+            time.sleep(step + max(0.0, SPIN_SETTLE_S))
+            if not self._did_move(frame_fn, before):
+                stalls += 1
+                if stalls >= max(1, SPIN_STALL_HITS):
+                    break
+            else:
+                stalls = 0
+                self.net_pan += (1 if direction == "RIGHT" else -1) * step
+                self.last_spin_dir = direction
+                self._persist_pan()
+        return self.net_pan
+
+    def _move_towards(self, target, frame_fn, step, budget):
+        """يرجع لموضع معروف بنفس منطق اكتشاف الحد."""
+        t0 = time.time()
+        stalls = 0
+        while abs(self.net_pan - target) > step / 2 and time.time() - t0 < budget:
+            direction = "LEFT" if self.net_pan > target else "RIGHT"
+            if self._at_limit(direction):
+                break
+            t1 = time.time()
+            while self.ptz.busy and time.time() - t1 < 2.0:
+                time.sleep(0.05)
+            if self.ptz.busy:
+                break
+            self.hold(step + SPIN_SETTLE_S + 0.8, "رجوع للموضع")
+            before = self._frame_sig(frame_fn) if frame_fn else None
+            if not self.ptz.move(direction, step, PTZ_SPEED):
+                break
+            self._mark_settling(time.time(), step)
+            time.sleep(step + max(0.0, SPIN_SETTLE_S))
+            if not self._did_move(frame_fn, before):
+                stalls += 1
+                if stalls >= max(1, SPIN_STALL_HITS):
+                    break
+            else:
+                stalls = 0
+                self.net_pan += (1 if direction == "RIGHT" else -1) * step
+                self.last_spin_dir = direction
+                self._persist_pan()
+
+    def calibrate_limits(self, frame_fn=None, step=None, budget=None):
+        """يجرب يمين وشمال عشان يعرف حدود المحرك الفعلية ويحفظها.
+        بيرجّع (ok, min, max) بالثواني من نقطة الصفر."""
+        if self.ptz is None:
+            return False, None, None
+        step = max(0.3, float(step or SPIN_STEP_S / 2))
+        budget = max(step * 8, float(budget or SPIN_MAX_S))
+        self._cancel_sound_scan()
+        self.calibrated = False
+        self.blocked_dirs = set()
+        self._persist_pan()
+        start = self.net_pan
+        right = self._probe_limit("RIGHT", frame_fn, step, budget / 3)
+        self._move_towards(start, frame_fn, step, budget / 4)
+        left = self._probe_limit("LEFT", frame_fn, step, budget / 3)
+        self.pan_min, self.pan_max = left, right
+        self.calibrated = True
+        self.blocked_dirs = set()
+        self._move_towards((left + right) / 2, frame_fn, step, budget / 4)
+        self._persist_pan()
+        self.status = f"حدود PTZ: {left:.1f}..{right:.1f}ث"
+        return True, left, right
+
+    def search_360(self, faces_fn, frame_fn=None, direction=None):
+        """يلفّ 360° على دفعات لحد ما يلاقي وجه؛ لو وصل لحد المحرك يعكس ويكمّل.
+        بيرجّع (found, seconds, face)."""
+        if self.ptz is None or faces_fn is None:
+            return False, 0.0, None
+        direction = direction or self.last_spin_dir
+        if direction not in ("LEFT", "RIGHT"):
+            direction = "RIGHT"
+        if PTZ_INVERT_X:
+            direction = self._opposite(direction)
+        if direction in self.blocked_dirs or self._at_limit(direction):
+            direction = self._opposite(direction)
+        step = max(0.2, SPIN_STEP_S)
+        settle = max(0.0, SPIN_SETTLE_S)
+        budget = max(step * 2, SPIN_MAX_S)
+        full = max(step, 2 * TURN_180_S)          # 360° بالثواني
+        self._cancel_sound_scan()
+        start = time.time()
+        moved = 0.0
+        stalls = 0
+        while moved < full and time.time() - start < budget:
+            t0 = time.time()
+            while self.ptz.busy and time.time() - t0 < 2.0:
+                time.sleep(0.05)
+            if self.ptz.busy:
+                break
+            if self._at_limit(direction):          # حد معروف — عكس قبل ما نبعت أمر مستحيل
+                direction = self._opposite(direction)
+                self.last_spin_dir = direction
+                self._persist_pan()
+                continue
+            self.hold(step + settle + 0.8, "بحث 360°")
+            before = self._frame_sig(frame_fn) if frame_fn else None
+            if not self.ptz.move(direction, step, PTZ_SPEED):
+                self._block_direction(direction)
+                direction = self._opposite(direction)
+                self.last_spin_dir = direction
+                stalls = 0
+                continue
+            self._mark_settling(time.time(), step)
+            self.status = f"بحث 360° {moved:.1f}/{full:.1f}s ({direction})"
+            time.sleep(step + settle)             # الحركة + تأخير بث RTSP
+            try:
+                faces = faces_fn() or []
+            except Exception:                     # noqa: BLE001 — الكاميرا مش Condition للبحث
+                faces = []
+            if faces:
+                face = max(faces, key=lambda f: f.get("area", 0.0))
+                self.set_focus(face.get("name") or None, face.get("id"))
+                self.last_spin_dir = direction
+                self._persist_pan()
+                self.release()
+                self.hold(6.0, "لاقيت وجه")   # خلّي التتبع يلمّه شوية بدل ما المسح الصوتي يسرقه
+                self.status = f"لاقيت وجه بعد {moved:.1f}s"
+                return True, moved, face
+            if not self._did_move(frame_fn, before):
+                stalls += 1
+                if stalls >= max(1, SPIN_STALL_HITS):
+                    self._block_direction(direction)
+                    direction = self._opposite(direction)
+                    self.last_spin_dir = direction
+                    stalls = 0
+                continue                          # مفيش حركة فعلية → ماتحسبش في المسار
+            stalls = 0
+            moved += step
+            self._clear_block(direction)
+            self.net_pan += (1 if direction == "RIGHT" else -1) * step
+            self.moves += 1
+            self.last_spin_dir = direction
+            self._persist_pan()
+        self.release()
+        self.status = "دورة كاملة — مفيش وجه"
+        return False, moved, None
+
+    def return_to_saved(self, frame_fn=None, target_s: float = 0.0):
+        """يرجع لآخر مسار معروف (نقطة الصفر) بعكس الاتجاه — لو لقى حد بيقف."""
+        if self.ptz is None:
+            return False
+        step = max(0.2, SPIN_STEP_S)
+        settle = max(0.0, SPIN_SETTLE_S)
+        start = time.time()
+        stalls = 0
+        self._cancel_sound_scan()
+        while abs(self.net_pan - target_s) > step / 2 and time.time() - start < max(step * 2, SPIN_MAX_S):
+            direction = "LEFT" if self.net_pan > target_s else "RIGHT"
+            if PTZ_INVERT_X:
+                direction = self._opposite(direction)
+            if direction in self.blocked_dirs or self._at_limit(direction):
+                log(f"⛔ مش قادر أرجع أكتر — {direction} وصل للحد")
+                break
+            t0 = time.time()
+            while self.ptz.busy and time.time() - t0 < 2.0:
+                time.sleep(0.05)
+            if self.ptz.busy:
+                break
+            self.hold(step + settle + 0.8, "رجوع للمسار")
+            before = self._frame_sig(frame_fn) if frame_fn else None
+            if not self.ptz.move(direction, step, PTZ_SPEED):
+                self._block_direction(direction)
+                break
+            self._mark_settling(time.time(), step)
+            time.sleep(step + settle)
+            if not self._did_move(frame_fn, before):
+                stalls += 1
+                if stalls >= max(1, SPIN_STALL_HITS):
+                    self._block_direction(direction)
+                    break
+                continue
+            stalls = 0
+            self._clear_block(direction)
+            self.net_pan += (1 if direction == "RIGHT" else -1) * step
+            self.last_spin_dir = direction
+            self._persist_pan()
+        done = abs(self.net_pan - target_s) <= step / 2
+        self.status = "رجعت لآخر مسار" if done else "مقدرتش أرجع للمسار"
+        return done
 
     def center(self, hold: float = 2.0) -> bool:
         """يرجع بالكادر للنص باعكس صافي الحركة اليدوية (لو صفر → مفيش حركة)"""
@@ -306,6 +595,7 @@ class Follower:
         ok, _ = self.gaze(direction, min(abs(self.net_pan), PTZ_MAX_MOVE * 2), hold, "رجوع للنص")
         if ok:
             self.net_pan = 0.0
+            self._persist_pan()
         return ok
 
     def _sound_move_settling(self, duration):
@@ -342,12 +632,19 @@ class Follower:
         self.fresh_min = now + duration + PTZ_SETTLE_MIN
         self.fresh_max = now + duration + PTZ_SETTLE_MAX
 
-    def _pulse(self, now, dx, dy, tag):
+    @staticmethod
+    def _want(dx, dy):
+        """الاتجاه والمدة المطلوبين لخطأ معيّن (من -1 لـ +1)."""
         if abs(dx) >= abs(dy):
             direction, err, gain = ("RIGHT" if dx > 0 else "LEFT"), abs(dx), PTZ_GAIN_X
         else:
             direction, err, gain = ("DOWN" if dy > 0 else "UP"), abs(dy), PTZ_GAIN_Y
         duration = min(PTZ_MAX_MOVE, max(PTZ_MIN_MOVE, err * gain))
+        return direction, err, duration
+
+    def _pulse(self, now, dx, dy, tag):
+        direction, err, duration = self._want(dx, dy)
+        gain = PTZ_GAIN_X if direction in ("LEFT", "RIGHT") else PTZ_GAIN_Y
         if not self.ptz.move(direction, duration, PTZ_SPEED):
             return False
         if self.scanner is not None:

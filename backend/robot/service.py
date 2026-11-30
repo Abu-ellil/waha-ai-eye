@@ -21,7 +21,7 @@ load_deps()
 from waha_ask import Asker                  # noqa: E402
 from waha_audio import AudioMonitor         # noqa: E402
 from waha_director import Director          # noqa: E402
-from waha_llm import Brain, Talker          # noqa: E402
+from waha_llm import Brain, Talker, wants_doc  # noqa: E402
 from waha_ptz import make_ptz, PTZ_AVAILABLE  # noqa: E402
 from waha_tts import Greeter, play, synth   # noqa: E402
 from waha_wake import WakeWord              # noqa: E402
@@ -53,10 +53,31 @@ class RobotService:
         self._prev_small = None
         self._registering = False
         self._speaker = None
+        self.searching = False             # لفّة 360° شغّالة — المايك مبيعتدش بحديث تاني
 
     def say(self, msg: str):
         self.logs.append(f"{time.strftime('%H:%M:%S')} {msg}")
         self.log(msg)
+
+    def _on_speech(self, text: str):
+        """كلام بيتسمع من غير ما يكون فيه حوار شغال: نفّذ الأمر لو مفهوم،
+        ولو مفيش وجه قدّام → لفّ 360° لحد ما نلاقي المتكلّم."""
+        if self.director is None or self.searching:
+            return
+        r = self.director.handle(text)
+        if r.handled:
+            return
+        if wants_doc(text):
+            try:
+                from waha_docs import answer as doc_answer
+
+                self.speak(doc_answer(text))
+            except Exception as e:  # noqa: BLE001
+                self.say(f"⚠️ قراءة الملف فشلت: {e.__class__.__name__}")
+            return
+        if C.VOICE_SPIN and not self.faces_now():
+            self.say(f"👂 سمعت كلام — بدوّر 360°...")
+            self.director.handle("دور عليا")
 
     def latest(self):
         """نفس واجهة كاميرا WAHA_ROBOT — بيستخدمها تسجيل الاسم والتحليل."""
@@ -125,7 +146,9 @@ class RobotService:
                                      name_fn=self._visible_name,
                                      busy_fn=lambda: (self.asker is not None and self.asker.busy)
                                                      or (self.talker is not None and self.talker.busy)
+                                                     or self.searching
                                                      or (self.greeter is not None and time.time() < self.greeter.speaking_until),
+                                     on_speech=self._on_speech if C.VOICE_SPIN else None,
                                      log=self.say)
                 self.wake.start()
             if C.ROBOT_SPEAKER != "pc":
@@ -305,14 +328,53 @@ class RobotService:
         return reply or "مفيش رد من موديل الرؤية."
 
     # ---- واجهة المخرّج الصوتي (بيتنادى من خيط الحوار أو من /api/robot/direct) ----
-    def look(self, direction: str, duration: float, hold: float | None = None) -> tuple[bool, float]:
+    def look(self, direction: str, duration: float, hold: float | None = None,
+             max_seconds: float | None = None) -> tuple[bool, float]:
         """حركة نظر يدوية (RIGHT/LEFT/UP/DOWN) مع تعليق التتبع التلقائي بعدها"""
         if self.follower is None:
             return False, 0.0
-        ok, d = self.follower.gaze(direction, duration, C.LOOK_HOLD if hold is None else hold)
+        ok, d = self.follower.gaze(direction, duration, C.LOOK_HOLD if hold is None else hold,
+                                   max_seconds=max_seconds)
         if ok:
             self._event("gaze", f"بص {direction} ({d:.1f}ث)", "director")
         return ok, d
+
+    def search_360(self) -> tuple[bool, float, dict | None]:
+        """يلفّ دورة كاملة لحد ما يلاقي وجه — بيرجّع (found, seconds, face)"""
+        if self.follower is None:
+            return False, 0.0, None
+        self.searching = True
+        try:
+            found, seconds, face = self.follower.search_360(self.faces_now, frame_fn=self.latest)
+            if found:
+                self._event("spin", f"لاقيت وجه بعد {seconds:.1f}ث", "director")
+            return found, seconds, face
+        finally:
+            self.searching = False
+
+    def calibrate_ptz(self) -> dict:
+        """يجرب يمين وشمال عشان يتعلّم حدود المحرك ويحفظها."""
+        if self.follower is None or self.ptz is None:
+            return {"ok": False, "message": "PTZ مش متاح"}
+        self.searching = True
+        try:
+            ok, lo, hi = self.follower.calibrate_limits(frame_fn=self.latest)
+        finally:
+            self.searching = False
+        if not ok:
+            return {"ok": False, "message": "المعايرة فشلت"}
+        self.say(f"📐 حدود PTZ اتحفظت: {lo:.1f}..{hi:.1f}ث")
+        return {"ok": True, "pan_min": lo, "pan_max": hi}
+
+    def return_to_saved(self) -> bool:
+        """يرجع لآخر مسار دوران معروف بعكس الاتجاه."""
+        if self.follower is None:
+            return False
+        self.searching = True
+        try:
+            return self.follower.return_to_saved(frame_fn=self.latest)
+        finally:
+            self.searching = False
 
     def center(self, hold: float = 2.0) -> bool:
         if self.follower is None:
@@ -423,6 +485,10 @@ class RobotService:
             "ptz": bool(self.ptz),
             "ptz_errors": getattr(self.ptz, "errors", 0),
             "ptz_error": getattr(self.ptz, "error", ""),
+            "ptz_pan_s": getattr(self.follower, "net_pan", 0.0) if self.follower else 0.0,
+            "ptz_calibrated": bool(getattr(self.follower, "calibrated", False)) if self.follower else False,
+            "ptz_min": getattr(self.follower, "pan_min", None) if self.follower else None,
+            "ptz_max": getattr(self.follower, "pan_max", None) if self.follower else None,
             "wake": bool(self.wake and self.wake.running),
             "talker": bool(self.talker and self.talker.available),
             "talker_busy": bool(self.talker and self.talker.busy),

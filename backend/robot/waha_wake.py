@@ -32,12 +32,15 @@ def is_wake(text: str | None) -> bool:
 class WakeWord:
     """سامع مستمر للاسم؛ عند الاكتشاف بينادي on_trigger(name)."""
 
-    def __init__(self, sd=None, on_trigger=None, name_fn=None, busy_fn=None,
+    def __init__(self, sd=None, on_trigger=None, name_fn=None, busy_fn=None, on_speech=None,
                  chunk: float = 1.8, cooldown: float = 6.0, log=print):
         self.sd = sd if sd is not None else find_mic()[0]
         self.on_trigger = on_trigger
         self.name_fn = name_fn
         self.busy_fn = busy_fn
+        self.on_speech = on_speech       # أي كلام مش «بر» — للأوامر المباشرة وللّف 360°
+        self.speech_cooldown = 1.5
+        self._last_speech = 0.0
         self.chunk = chunk
         self.cooldown = cooldown
         self.log = log
@@ -77,9 +80,15 @@ class WakeWord:
                 text = transcribe(audio).strip()
             except Exception:  # noqa: BLE001
                 continue
-            if not is_wake(text):
-                continue
             now = time.time()
+            if not is_wake(text):
+                if self.on_speech is not None and text and now - self._last_speech >= self.speech_cooldown:
+                    self._last_speech = now
+                    try:
+                        self.on_speech(text)
+                    except Exception as e:  # noqa: BLE001
+                        self.log(f"⚠️ أمر صوتي فشل ({e.__class__.__name__}: {e})")
+                continue
             if now - last < self.cooldown:
                 continue
             last = now

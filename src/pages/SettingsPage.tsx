@@ -20,7 +20,7 @@ type TestResult = { ok: boolean; message: string; latency_ms?: number; devices?:
 type ModelsResp = { provider: string; lmstudio: { id: string; state: string; type: string; context?: number; size_gb?: number; path?: string }[] | null; loaded: string[]; ollama: { id: string; size_gb: number }[] | null; local_model: string; vision_model: string; robot_llm: string; lms_cli: string; lms_cli_exists: boolean;
   llamacpp?: { bin: string; bin_ok: boolean; version: string; port: number; base_url: string; pid: number | null; running: boolean; model: string; configured_model: string; autostart: boolean; error?: string;
     models: { id: string; path: string; size_gb: number; kind: "model" | "mmproj" | "draft"; source: string }[] } };
-type RobotStatus = { running: boolean; talker: boolean; wake: boolean; ptz: boolean; engine_ready: boolean; known_faces: number; names: string[]; partner: string; error: string };
+type RobotStatus = { running: boolean; talker: boolean; wake: boolean; ptz: boolean; engine_ready: boolean; known_faces: number; names: string[]; partner: string; error: string; ptz_calibrated?: boolean; ptz_min?: number | null; ptz_max?: number | null; ptz_pan_s?: number };
 
 const SECTION_ICONS: Record<string, typeof Settings> = { general: Settings, models: Cpu, providers: KeyRound, servers: Server, camera: Camera, robot: Bot, voice: Mic, data: Database, system: Activity };
 const RESTART_BADGE: Record<Restart, string> = { none: "", robot: "روبوت", core: "Core", app: "تشغيل كامل" };
@@ -56,6 +56,7 @@ export default function SettingsPage() {
   const [sys, setSys] = useState<Record<string, any> | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [robot, setRobot] = useState<RobotStatus | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [restarting, setRestarting] = useState<"" | "core" | "app">("");
   const [confirm, setConfirm] = useState<{ title: string; text: string; yes: string; onYes: () => void } | null>(null);
@@ -392,6 +393,18 @@ export default function SettingsPage() {
                 <button type="button" className="secondary" disabled={busy} onClick={async () => { setBusy(true); try { await api("/api/robot/stop", { method: "POST", body: "{}" }); await new Promise(r => setTimeout(r, 1500)); await api("/api/robot/start", { method: "POST", body: "{}" }); say("info", "الروبوت اتعاد تشغيله — الإعدارات الثابتة محتاجة restart Core"); } catch (e) { say("err", (e as Error).message); } finally { setBusy(false); } }}><RefreshCw size={14} /> أعد تشغيل الروبوت</button></>}
           </div></div>
         {robot?.error && <div className="status-line error">{robot.error}</div>}
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" className="secondary" disabled={busy || calibrating || !robotOn} onClick={async () => {
+            setCalibrating(true);
+            try {
+              const d = await api<{ ok: boolean; message?: string; pan_min?: number; pan_max?: number }>("/api/robot/calibrate", { method: "POST", body: "{}" });
+              say(d.ok ? "ok" : "err", d.ok ? `اتحفظت الحدود: ${d.pan_min?.toFixed(1)} … ${d.pan_max?.toFixed(1)} ث` : (d.message || "المعايرة فشلت"));
+              setRobot(await api<RobotStatus>("/api/robot/status"));
+            } catch (e) { say("err", (e as Error).message); }
+            finally { setCalibrating(false); }
+          }}><Settings size={14} /> {calibrating ? "بيرجّب الحدود..." : "اعرف حدود الكاميرا"}</button>
+          <span className="muted">{robot?.ptz_calibrated ? `الحدود: ${robot.ptz_min?.toFixed(1)} … ${robot.ptz_max?.toFixed(1)} ث · الموضع ${robot.ptz_pan_s?.toFixed(1)}` : "الحدود مش معروفة — دوس «اعرف حدود الكاميرا» مرة واحدة"}</span>
+        </div>
       </div>
     );
   }
@@ -530,7 +543,7 @@ export default function SettingsPage() {
             {section && <div className="panel">{renderFields(section.fields)}</div>}
             {active === "models" && modelsPanel()}
             {active === "providers" && <div className="extra"><div className="extra-head"><div><h3><KeyRound size={16} /> اختبار المزوّدين</h3><p>بالعناوين والمفاتيح المحفوظة حاليًا — لو غيّرت حاجة احفظها الأول</p></div></div>
-              <div className="tests-grid"><TestLine target="lmstudio" label="LM Studio" /><TestLine target="robot_llm" label="دماغ الروبوت" /><TestLine target="ollama" label="Ollama" /><TestLine target="cloud" label="السحابي" /><TestLine target="vision" label="الرؤية" /><TestLine target="hermes" label="Hermes" /><TestLine target="elevenlabs" label="ElevenLabs" /><TestLine target="internet" label="الإنترنت" /></div>
+              <div className="tests-grid"><TestLine target="lmstudio" label="LM Studio" /><TestLine target="robot_llm" label="دماغ الروبوت" /><TestLine target="ollama" label="Ollama" /><TestLine target="cloud" label="السحابي" /><TestLine target="gemini" label="Gemini" /><TestLine target="vision" label="الرؤية" /><TestLine target="hermes" label="Hermes" /><TestLine target="elevenlabs" label="ElevenLabs" /><TestLine target="internet" label="الإنترنت" /></div>
               {tests.cloud?.models && <div className="hint">موديلات السحابي: {tests.cloud.models.slice(0, 20).join("، ")}{tests.cloud.models.length > 20 ? " ..." : ""}</div>}
               {tests.vision?.models && <div className="hint">موديلات الرؤية المتاحة: {tests.vision.models.filter(m => /vl|vision|image|gemma4v|minicpm/i.test(m)).join("، ") || tests.vision.models.slice(0, 10).join("، ")}</div>}
               {(tests.elevenlabs as any)?.subscription && <div className="hint">الخطة: {String((tests.elevenlabs as any).subscription.tier)} · الحروف: {String((tests.elevenlabs as any).subscription.character_count)} / {String((tests.elevenlabs as any).subscription.character_limit)}</div>}

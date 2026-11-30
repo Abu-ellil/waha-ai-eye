@@ -24,6 +24,12 @@ CASES = [
     ("شمال شوية", "look", "LEFT"), ("بص يمين كتير", "look", "RIGHT"), ("عايز بص يمين", "look", "RIGHT"),
     ("لو سمحت بص يمين", "look", "RIGHT"), ("بص يمين يا وحش", "look", "RIGHT"), ("شوف شمال", "look", "LEFT"),
     ("ابص على الشمال", "look", "LEFT"), ("بص علي اليمين شوية", "look", "RIGHT"),
+    # لفّة 180°
+    ("دور عليا", "spin", None), ("لف عليا", "spin", None), ("دور حولين", "spin", None),
+    ("ارجع لمكانك", "go_back", None), ("رجع زي ما كنت", "go_back", None),
+    ("اعرف حدود الكاميرا", "calibrate", None), ("اعرف حدودك", "calibrate", None),
+    ("وراك", "turn180", "RIGHT"), ("قدامك", "turn180", "RIGHT"), ("بص وراك", "turn180", "RIGHT"),
+    ("لف قدامك", "turn180", "RIGHT"), ("دور وراك", "turn180", "RIGHT"), ("وراك يا روبوت", "turn180", "RIGHT"),
     # النص
     ("ارجع في النص", "center", None), ("بص قدام", "center", None), ("في النص", "center", None),
     ("رجع في النص", "center", None), ("بص في النص", "center", None), ("بص على النص", "center", None),

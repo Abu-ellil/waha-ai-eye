@@ -81,6 +81,15 @@ SCAN_STEPS_BEFORE_TURN = _i("SCAN_STEPS_BEFORE_TURN", 4)
 LOOK_STEP = float(os.getenv("ROBOT_LOOK_STEP", "0.9"))       # مدة حركة «بص يمين/شمال» بالثواني
 LOOK_HOLD = float(os.getenv("ROBOT_LOOK_HOLD", "8"))         # قد إيه يفضل ثابت بعد أمر النظر قبل ما يرجع يتتبع
 LOOK_TILT = float(os.getenv("ROBOT_LOOK_TILT", "0.6"))       # مدة حركة «بص فوق/تحت»
+TURN_180_S = float(os.getenv("ROBOT_TURN_180_S", "6.0"))     # مدة لفّة 180° («وراك» / «قدامك») — قابلة للمعايرة
+# «دور عليا» / سماع كلام: لفّ 360° على دفعات لحد ما يلاقي وجه
+SPIN_STEP_S = float(os.getenv("ROBOT_SPIN_STEP_S", "1.5"))    # طول كل نبضة دوران
+SPIN_SETTLE_S = float(os.getenv("ROBOT_SPIN_SETTLE_S", "1.2"))  # انتظار ثبات البث بعد كل نبضة قبل فحص الوجوه
+SPIN_MAX_S = float(os.getenv("ROBOT_SPIN_MAX_S", "30"))       # حد أقصى للبحث كله
+SPIN_STALL_DELTA = float(os.getenv("ROBOT_SPIN_STALL_DELTA", "3.0"))  # أقل فرق صورة يثبت إن المحرك تحرّك فعلًا
+SPIN_STALL_PX = float(os.getenv("ROBOT_SPIN_STALL_PX", "1.0"))       # أقل إزاحة أفقية (بكسل بعد تصغير الصورة) تثبت الحركة
+SPIN_STALL_HITS = int(os.getenv("ROBOT_SPIN_STALL_HITS", "2"))       # عدد محاولات متتالية قبل اعتبار الاتجاه «وصل للحد»
+VOICE_SPIN = os.getenv("ROBOT_VOICE_SPIN", "true").lower() != "false"  # كلام بدون وجه → لفّ 360°
 FAST_REGISTER_COUNT = int(os.getenv("ROBOT_FAST_REGISTER", "4"))   # بصمات التسجيل السريع بالصوت
 FAST_REGISTER_GAP = 0.3
 

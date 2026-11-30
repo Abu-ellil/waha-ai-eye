@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, AudioLines, Bot, Camera, CircleUserRound, Cpu, Eye, FileText, Mic, Power, Settings, ShieldCheck, Sparkles, Wifi, WifiOff } from "lucide-react";
 import RobotPanel from "./components/RobotPanel";
+import ProviderPanel from "./components/ProviderPanel";
 import DocsPanel from "./components/DocsPanel";
 import { CameraPage, FacesPage, VoicePage } from "./components/Pages";
 import SettingsPage from "./pages/SettingsPage";
@@ -8,6 +9,14 @@ import SettingsPage from "./pages/SettingsPage";
 const API = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8765";
 type Health = { status: string; app: string; camera?: { running: boolean }; ai_provider: string };
 type HermesStatus = { reachable: boolean; api_server: boolean; message: string; base_url: string };
+
+const DASH_JUMPS = [
+  ["sec-overview", "نظرة عامة", Activity],
+  ["sec-ops", "العمليات المباشرة", Camera],
+  ["sec-providers", "المزوّد والمفاتيح", Cpu],
+  ["sec-docs", "فهم الملفات", FileText],
+  ["sec-chat", "الروبوت والمحادثة", Bot],
+] as const;
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -129,7 +138,12 @@ export default function App() {
       {page === "docs" && <DocsPanel />}
       {page === "settings" && <SettingsPage />}
       {page === "dashboard" && <>
-      <section className="overview">
+      <nav className="jump-bar" aria-label="انتقال سريع بين أقسام لوحة التحكم">
+        {DASH_JUMPS.map(([id, label, Icon]) => (
+          <button type="button" key={id} onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}><Icon size={15}/>{label}</button>
+        ))}
+      </nav>
+      <section className="overview" id="sec-overview">
         <div className="hero">
           <div className="hero-grid" aria-hidden="true"/>
           <div className="hero-copy">
@@ -144,7 +158,7 @@ export default function App() {
           </div>
           <div className="orb-wrap" aria-hidden="true">
             <div className="orb-ring ring1"></div><div className="orb-ring ring2"></div><div className="orb-ring ring3"></div>
-            <div className="orb"><Eye size={66}/><span></span></div>
+            <div className="orb"><Eye size={52}/><span></span></div>
             <div className="orb-caption">VISION CORE <b>{cameraRunning ? "LIVE" : "STANDBY"}</b></div>
           </div>
         </div>
@@ -156,7 +170,7 @@ export default function App() {
         </section>
       </section>
 
-      <div className="section-head"><span className="section-bar"/><h2>العمليات المباشرة</h2><p>الكاميرا والخدمات وحالة الروبوت في مكان واحد</p></div>
+      <div className="section-head" id="sec-ops"><span className="section-bar"/><h2>العمليات المباشرة</h2><p>الكاميرا والخدمات وحالة الروبوت في مكان واحد</p></div>
 
       <div className="ops-grid">
         <section className="panel camera-panel"><div className="panel-head"><div><h3><Camera size={18}/> اتصال الكاميرا</h3><p>أدخل رابط RTSP لاختبار البث المحلي</p></div><span className="tag">EZVIZ</span></div>
@@ -196,7 +210,11 @@ export default function App() {
         </div>
       </div>
 
-      <div className="section-head"><span className="section-bar"/><h2>فهم الملفات</h2><p>ارفع PDF أو Word أو صورة أو نص واسأل عنه — من غير تأليف</p></div>
+      <div className="section-head" id="sec-providers"><span className="section-bar"/><h2>المزوّد والمفاتيح</h2><p>اختيار محلي أو سحابي — Gemini، ElevenLabs، وغيرهم</p></div>
+
+      <ProviderPanel />
+
+      <div className="section-head" id="sec-docs"><span className="section-bar"/><h2>فهم الملفات</h2><p>ارفع PDF أو Word أو صورة أو نص واسأل عنه — من غير تأليف</p></div>
       <section className="panel docs-shortcut">
         <div className="panel-head"><div><h3><FileText size={18}/> أسأل روبوت عن ملف</h3><p>الملف بيتحفظ محليًا والرد ملتزم بمحتواه فقط</p></div><span className="tag">DOC QA</span></div>
         <div className="camera-actions">
@@ -204,7 +222,7 @@ export default function App() {
         </div>
       </section>
 
-      <div className="section-head"><span className="section-bar"/><h2>التحكم والمحادثة</h2><p>أوامر الروبوت ومحادثة WAHA جنب بعض</p></div>
+      <div className="section-head" id="sec-chat"><span className="section-bar"/><h2>التحكم والمحادثة</h2><p>أوامر الروبوت ومحادثة WAHA جنب بعض</p></div>
 
       <div className="work-grid">
         <RobotPanel />

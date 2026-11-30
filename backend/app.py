@@ -87,7 +87,7 @@ except Exception as _docs_import_error:
     print('WAHA documents module unavailable:', _docs_import_error)
 
 # صفحة الإعدادات الموحّدة (.env / المزوّدون / النماذج / البيانات / النظام)
-from backend.settings_api import router as settings_router  # noqa: E402
+from backend.settings_api import router as settings_router, cloud_config  # noqa: E402
 app.include_router(settings_router)
 
 def _mask_url(url: str) -> str:
@@ -242,10 +242,11 @@ def _local_chat(messages):
     if key: headers['Authorization']='Bearer '+key
     r=requests.post(base+'/chat/completions',headers=headers,json={'model':model or 'local-model','messages':messages,'temperature':0.4},timeout=120); r.raise_for_status(); return r.json()['choices'][0]['message']['content'],f'lmstudio:{model or "active-model"}'
 def _cloud_chat(messages):
-    key=os.getenv('CLOUD_API_KEY','').strip()
-    if not key: raise RuntimeError('لم يتم ضبط CLOUD_API_KEY.')
-    base=os.getenv('CLOUD_BASE_URL','https://api.openai.com/v1').rstrip('/'); model=os.getenv('CLOUD_MODEL','gpt-4o-mini')
-    r=requests.post(base+'/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':model,'messages':messages,'temperature':0.4},timeout=120); r.raise_for_status(); return r.json()['choices'][0]['message']['content'],f'cloud:{model}'
+    cfg=cloud_config()
+    if not cfg['key']: raise RuntimeError(f'لم يتم ضبط مفتاح {cfg["label"]}.')
+    if not cfg['base']: raise RuntimeError('لم يتم ضبط عنوان المزوّد السحابي.')
+    r=requests.post(cfg['base']+'/chat/completions',headers={'Authorization':'Bearer '+cfg['key']},json={'model':cfg['model'],'messages':messages,'temperature':0.4},timeout=120)
+    r.raise_for_status(); return r.json()['choices'][0]['message']['content'],f'{cfg["provider"]}:{cfg["model"]}'
 def _save_message(session_id, role, content, provider=None):
     now=datetime.now(timezone.utc).isoformat()
     with db() as con:
@@ -342,7 +343,14 @@ def get_conversation(session_id:str):
     return {'session_id':session_id,'messages':[dict(r) for r in rows]}
 @app.get('/api/config')
 def config():
-    return {'ai_provider':os.getenv('AI_PROVIDER','hybrid'),'local_provider':os.getenv('LOCAL_PROVIDER','lmstudio'),'local_model':os.getenv('LOCAL_MODEL',''),'vision_provider':os.getenv('VISION_PROVIDER','lmstudio'),'vision_model':os.getenv('VISION_MODEL',''),'voice_enabled':False,'hermes_enabled':os.getenv('HERMES_ENABLED','true').lower()=='true','robot_enabled':_robot is not None,'documents_enabled':_docs_ready}
+    cfg=cloud_config()
+    eleven=(os.getenv('ELEVENLABS_KEY','') or os.getenv('ELEVENLABS_API_KEY','')).strip()
+    return {'ai_provider':os.getenv('AI_PROVIDER','hybrid'),'local_provider':os.getenv('LOCAL_PROVIDER','lmstudio'),'local_model':os.getenv('LOCAL_MODEL',''),
+            'vision_provider':os.getenv('VISION_PROVIDER','lmstudio'),'vision_model':os.getenv('VISION_MODEL',''),'voice_enabled':False,
+            'hermes_enabled':os.getenv('HERMES_ENABLED','true').lower()=='true','robot_enabled':_robot is not None,
+            'documents_enabled':_docs_ready,
+            'cloud_provider':cfg['provider'],'cloud_model':cfg['model'],'cloud_ready':bool(cfg['key'] and cfg['base']),
+            'elevenlabs_ready':bool(eleven),'voice_provider':os.getenv('WAHA_TTS_PROVIDER','auto')}
 
 @app.on_event('startup')
 def startup():
