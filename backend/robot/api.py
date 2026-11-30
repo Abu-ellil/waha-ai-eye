@@ -142,6 +142,12 @@ def robot_analyze(payload: AnalyzePayload = AnalyzePayload()):
     return {"ok": True, "reply": get_service().analyze(payload.question)}
 
 
+@router.post("/calibrate")
+def robot_calibrate():
+    """يجرب يمين وشمال عشان يتعلّم حدود دوران الكاميرا ويحفظها."""
+    return get_service().calibrate_ptz()
+
+
 @router.post("/direct")
 def robot_direct(payload: DirectPayload):
     """أمر توجيه نصي (زي اللي بيتقال بالصوت): بص يمين / دا وحيد / عايز محمود — للتجربة من الواجهة"""
@@ -149,5 +155,15 @@ def robot_direct(payload: DirectPayload):
     if svc.director is None:
         raise HTTPException(409, "المخرّج الصوتي مش جاهز — شغّل الروبوت بالحوار أولًا.")
     r = svc.director.handle(payload.text)
+    if not r.handled:
+        try:
+            from waha_docs import answer as doc_answer, wants_doc
+
+            if wants_doc(payload.text):
+                said = doc_answer(payload.text)
+                return {"ok": True, "handled": True, "kind": "doc", "command": "سؤال عن ملف",
+                        "said": said, "status": svc.status()}
+        except Exception:  # noqa: BLE001
+            pass
     return {"ok": True, "handled": r.handled, "kind": r.kind, "command": svc.director.last,
             "said": svc.director.last_said, "status": svc.status()}

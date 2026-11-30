@@ -70,6 +70,18 @@ def wants_vision(text: str | None) -> bool:
     return any(w in t for w in _VISION_WORDS)
 
 
+def wants_doc(text: str | None) -> bool:
+    """الجملة عن ملف مرفوع (الملف/الورقة/pdf/...)؟ أولوية على لقطة الكاميرا."""
+    if not text:
+        return False
+    try:
+        from waha_docs import wants_doc as _wants_doc
+
+        return bool(_wants_doc(text))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 _DAYS = ["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]
 _MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
 _EMOJI = re.compile("[\\U0001F000-\\U0001FAFF\\U00002600-\\U000027BF\\U0001F1E6-\\U0001F1FF\\uFE0F\\u200D]")
@@ -631,6 +643,22 @@ class Talker:
         except Exception as e:  # noqa: BLE001
             self.log(f"⚠️ تحليل الصورة فشل ({e.__class__.__name__}: {e})")
 
+    def _docs(self, question: str):
+        """سؤال عن ملف مرفوع → الجواب من الملف بس، ويتقال صوتيًا جملة جملة."""
+        self.status = "📄 بيقرأ الملف..."
+        t0 = time.perf_counter()
+        try:
+            from waha_docs import answer as doc_answer
+
+            text = doc_answer(question)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"⚠️ قراءة الملف فشلت ({e.__class__.__name__}: {e})")
+            text = "مقدرتش أقرأ الملف دلوقتي. حاول تاني بعد شوية."
+        self.log(f"📄 ملف ({time.perf_counter() - t0:.1f}s): {text}")
+        self._speak(text)
+        self.history += [{"role": "user", "content": f"(سؤال عن ملف: {question})"},
+                         {"role": "assistant", "content": text}]
+
     def _say_bye(self):
         wav = CACHE / "_talk_bye.wav"
         if wav.exists():
@@ -773,6 +801,9 @@ class Talker:
                 if self._switch is not None:
                     return True
                 continue
+            if wants_doc(text):
+                self._docs(text)
+                continue
             if wants_vision(text):
                 self._describe(text)
                 continue
@@ -795,6 +826,8 @@ class Talker:
                         if self._command(text):
                             if self._switch is not None:
                                 return True
+                        elif wants_doc(text):
+                            self._docs(text)
                         elif wants_vision(text):
                             self._describe(text)
                         else:
