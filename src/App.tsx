@@ -16,7 +16,7 @@ export default function App() {
   const [testing, setTesting] = useState(false);
   const [cameraRunning, setCameraRunning] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
-  const [robotStatus, setRobotStatus] = useState<{ running?: boolean; talker?: boolean; names?: string[] } | null>(null);
+  const [robotStatus, setRobotStatus] = useState<{ running?: boolean; talker?: boolean; names?: string[]; known_faces?: number; ptz?: boolean; wake?: boolean; director?: boolean } | null>(null);
   const [backendError, setBackendError] = useState("");
   const [chat, setChat] = useState([{ role: "assistant", content: "أهلاً! أنا WAHA AI EYE. خلّينا نبدأ بتوصيل الكاميرا وتجهيز عيني." }]);
   const [message, setMessage] = useState("");
@@ -127,35 +127,36 @@ export default function App() {
       {page === "voice" && <VoicePage />}
       {page === "settings" && <SettingsPage />}
       {page === "dashboard" && <>
-      <section className="hero">
-        <div className="hero-grid" aria-hidden="true"/>
-        <div className="hero-copy">
-          <div className="pill"><Sparkles size={14}/> YOUR AI COMPANION</div>
-          <h2>عين ذكية.<br/><em>حوار حقيقي.</em></h2>
-          <p>نحوّل كاميرتك إلى مساعد يفهم المشهد، يتعرف على الأشخاص بموافقتهم، ويتحدث معك.</p>
-          <div className="hero-actions">
-            <button className="primary" onClick={refresh}><Power size={16}/> فحص النظام</button>
-            <button className="ghost-light" onClick={() => setPage("settings")}>إعدادات المحرك</button>
-            <span className="muted">Hybrid AI · Arabic ready</span>
+      <section className="overview">
+        <div className="hero">
+          <div className="hero-grid" aria-hidden="true"/>
+          <div className="hero-copy">
+            <div className="pill"><Sparkles size={14}/> YOUR AI COMPANION</div>
+            <h2>عين ذكية.<br/><em>حوار حقيقي.</em></h2>
+            <p>نحوّل كاميرتك إلى مساعد يفهم المشهد، يتعرف على الأشخاص بموافقتهم، ويتحدث معك.</p>
+            <div className="hero-actions">
+              <button className="primary" onClick={refresh}><Power size={16}/> فحص النظام</button>
+              <button className="ghost-light" onClick={() => setPage("settings")}>إعدادات المحرك</button>
+              <span className="muted">Hybrid AI · Arabic ready</span>
+            </div>
+          </div>
+          <div className="orb-wrap" aria-hidden="true">
+            <div className="orb-ring ring1"></div><div className="orb-ring ring2"></div><div className="orb-ring ring3"></div>
+            <div className="orb"><Eye size={66}/><span></span></div>
+            <div className="orb-caption">VISION CORE <b>{cameraRunning ? "LIVE" : "STANDBY"}</b></div>
           </div>
         </div>
-        <div className="orb-wrap" aria-hidden="true">
-          <div className="orb-ring ring1"></div><div className="orb-ring ring2"></div><div className="orb-ring ring3"></div>
-          <div className="orb"><Eye size={66}/><span></span></div>
-          <div className="orb-caption">VISION CORE <b>{cameraRunning ? "LIVE" : "STANDBY"}</b></div>
-        </div>
+        <section className="metrics" aria-label="مؤشرات النظام">
+          <div className="metric"><div className="metric-icon"><Cpu/></div><div><small>AI ENGINE</small><b>{health?.ai_provider || "غير متصل"}</b><span>Local / Cloud</span></div></div>
+          <div className="metric"><div className="metric-icon"><Camera/></div><div><small>CAMERA</small><b>{health?.camera?.running ? "تعمل" : "بانتظار التشغيل"}</b><span>EZVIZ · RTSP</span></div></div>
+          <div className="metric"><div className="metric-icon"><AudioLines/></div><div><small>VOICE</small><b>Dual Engine</b><span>Local TTS / ElevenLabs</span></div></div>
+          <div className="metric"><div className="metric-icon"><ShieldCheck/></div><div><small>PRIVACY</small><b>Local-first</b><span>Face data stays local</span></div></div>
+        </section>
       </section>
 
-      <section className="metrics" aria-label="مؤشرات النظام">
-        <div className="metric"><div className="metric-icon"><Cpu/></div><div><small>AI ENGINE</small><b>{health?.ai_provider || "غير متصل"}</b><span>Local / Cloud</span></div></div>
-        <div className="metric"><div className="metric-icon"><Camera/></div><div><small>CAMERA</small><b>{health?.camera?.running ? "تعمل" : "بانتظار التشغيل"}</b><span>EZVIZ · RTSP</span></div></div>
-        <div className="metric"><div className="metric-icon"><AudioLines/></div><div><small>VOICE</small><b>Dual Engine</b><span>Local TTS / ElevenLabs</span></div></div>
-        <div className="metric"><div className="metric-icon"><ShieldCheck/></div><div><small>PRIVACY</small><b>Local-first</b><span>Face data stays local</span></div></div>
-      </section>
+      <div className="section-head"><span className="section-bar"/><h2>العمليات المباشرة</h2><p>الكاميرا والخدمات وحالة الروبوت في مكان واحد</p></div>
 
-      <div className="section-head"><span className="section-bar"/><h2>مساحة التشغيل</h2><p>اتصل بالكاميرا وتابع حالة الخدمات</p></div>
-
-      <div className="content-grid">
+      <div className="ops-grid">
         <section className="panel camera-panel"><div className="panel-head"><div><h3><Camera size={18}/> اتصال الكاميرا</h3><p>أدخل رابط RTSP لاختبار البث المحلي</p></div><span className="tag">EZVIZ</span></div>
           <label>RTSP STREAM URL</label>
           <div className="input-wrap"><input type="password" dir="ltr" placeholder="rtsp://admin:••••••@192.168.1.x:554/..." value={cameraUrl} onChange={e=>setCameraUrl(e.target.value)}/></div>
@@ -172,21 +173,37 @@ export default function App() {
             <span className={`live-badge ${cameraRunning ? "on" : ""}`}><i/> {cameraRunning ? "LIVE" : "OFFLINE"}</span>
           </div>
         </section>
-        <section className="panel system-panel"><div className="panel-head"><div><h3><Activity size={18}/> حالة الخدمات</h3><p>مكونات النظام الأساسية</p></div></div>
-          <div className="service"><span><i className={`dot ${health?"green":"red"}`}/> Python Core API</span><b className={health?"ok":"pending"}>{health?"READY":"OFFLINE"}</b></div>
-          <div className="service"><span><i className={`dot ${hermes?.api_server?"green":"amber"}`}/> Hermes Agent API</span><b className={hermes?.api_server?"ok":"pending"}>{hermes?.api_server?"READY":"CHECK SETUP"}</b></div>
-          <div className="service"><span><i className={`dot ${health?.camera?.running?"green":"amber"}`}/> RTSP Camera</span><b className={health?.camera?.running?"ok":"pending"}>{health?.camera?.running?"LIVE":"STANDBY"}</b></div>
-          <div className="service"><span><i className={`dot ${robotStatus?.talker?"green":"amber"}`}/> Voice Services</span><b className={robotStatus?.talker?"ok":"pending"}>{robotStatus?.talker?"ROBOT READY":robotStatus?"OFFLINE":"PLANNED"}</b></div>
-        <div className="hint hermes-hint">{hermes?.message || "Hermes API لم يتم التحقق منه بعد."}</div></section>
+        <div className="ops-side">
+          <section className="panel system-panel"><div className="panel-head"><div><h3><Activity size={18}/> حالة الخدمات</h3><p>مكونات النظام الأساسية</p></div></div>
+            <div className="service"><span><i className={`dot ${health?"green":"red"}`}/> Python Core API</span><b className={health?"ok":"pending"}>{health?"READY":"OFFLINE"}</b></div>
+            <div className="service"><span><i className={`dot ${hermes?.api_server?"green":"amber"}`}/> Hermes Agent API</span><b className={hermes?.api_server?"ok":"pending"}>{hermes?.api_server?"READY":"CHECK SETUP"}</b></div>
+            <div className="service"><span><i className={`dot ${health?.camera?.running?"green":"amber"}`}/> RTSP Camera</span><b className={health?.camera?.running?"ok":"pending"}>{health?.camera?.running?"LIVE":"STANDBY"}</b></div>
+            <div className="service"><span><i className={`dot ${robotStatus?.talker?"green":"amber"}`}/> Voice Services</span><b className={robotStatus?.talker?"ok":"pending"}>{robotStatus?.talker?"ROBOT READY":robotStatus?"OFFLINE":"PLANNED"}</b></div>
+            <div className="hint hermes-hint">{hermes?.message || "Hermes API لم يتم التحقق منه بعد."}</div>
+          </section>
+          <section className="panel robot-mini">
+            <div className="panel-head"><div><h3><Bot size={18}/> لمحة الروبوت</h3><p>قراءة سريعة من محرك الروبوت</p></div><span className={`tag ${robotStatus?.running ? "" : "muted"}`}>{robotStatus?.running ? "RUNNING" : "STOPPED"}</span></div>
+            <div className="mini-grid">
+              <div><small>الوجوه المسجلة</small><b>{robotStatus?.known_faces ?? 0}</b></div>
+              <div><small>التتبع PTZ</small><b className={robotStatus?.ptz?"ok":"pending"}>{robotStatus?.ptz?"شغال":"مطفي"}</b></div>
+              <div><small>كلمة «بر»</small><b className={robotStatus?.wake?"ok":"pending"}>{robotStatus?.wake?"شغالة":"مطفية"}</b></div>
+              <div><small>الحوار</small><b className={robotStatus?.talker?"ok":"pending"}>{robotStatus?.talker?"جاهز":"غير جاهز"}</b></div>
+            </div>
+            <div className="status-line"><span className={`dot ${robotStatus?.running?"green":"amber"}`}/>{robotStatus?.running ? `شايف: ${robotStatus?.names?.length ? robotStatus.names.join("، ") : "لا أحد — بيبحث عن وجه..."}` : "الروبوت مطفي"}</div>
+          </section>
+        </div>
       </div>
 
-      <RobotPanel />
+      <div className="section-head"><span className="section-bar"/><h2>التحكم والمحادثة</h2><p>أوامر الروبوت ومحادثة WAHA جنب بعض</p></div>
 
-      <section className="panel chat-panel"><div className="panel-head"><div><h3><Bot size={19}/> محادثة WAHA</h3><p>اختر محرك المحادثة: AI Hybrid أو Hermes Agent</p></div><span className="tag"><span className="dot green"></span> AI CHAT</span></div>
-        <div className="hint engine-bar"><label>CHAT ENGINE</label><select value={chatMode} onChange={e=>setChatMode(e.target.value)}><option value="hybrid">Hybrid AI</option><option value="hermes">Hermes Agent</option></select><span className="engine-note">{chatMode === "hermes" ? (hermes?.api_server ? "Hermes API متاح" : "تحقق من إعداد Hermes API") : "Local first · Cloud fallback"}</span></div>
-        <div className="messages">{chat.map((m,i)=><div className={`bubble ${m.role}`} key={i}><div className="bubble-label">{m.role==="assistant"?"WAHA AI":"أنت"}</div>{m.content}</div>)}</div>
-        <form className="chat-input" onSubmit={e=>{e.preventDefault();sendMessage();}}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="اكتب رسالة للمساعد..." /><button className="primary" disabled={!message.trim() || replying}>{replying?"...":"إرسال"}</button></form>
-      </section>
+      <div className="work-grid">
+        <RobotPanel />
+        <section className="panel chat-panel"><div className="panel-head"><div><h3><Bot size={19}/> محادثة WAHA</h3><p>اختر محرك المحادثة: AI Hybrid أو Hermes Agent</p></div><span className="tag"><span className="dot green"></span> AI CHAT</span></div>
+          <div className="hint engine-bar"><label>CHAT ENGINE</label><select value={chatMode} onChange={e=>setChatMode(e.target.value)}><option value="hybrid">Hybrid AI</option><option value="hermes">Hermes Agent</option></select><span className="engine-note">{chatMode === "hermes" ? (hermes?.api_server ? "Hermes API متاح" : "تحقق من إعداد Hermes API") : "Local first · Cloud fallback"}</span></div>
+          <div className="messages">{chat.map((m,i)=><div className={`bubble ${m.role}`} key={i}><div className="bubble-label">{m.role==="assistant"?"WAHA AI":"أنت"}</div>{m.content}</div>)}</div>
+          <form className="chat-input" onSubmit={e=>{e.preventDefault();sendMessage();}}><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="اكتب رسالة للمساعد..." /><button className="primary" disabled={!message.trim() || replying}>{replying?"...":"إرسال"}</button></form>
+        </section>
+      </div>
       <footer><span>© 2026 WAHA LABS</span><span><Wifi size={14}/> يعمل محلياً على جهازك</span></footer>
       </>}
     </main>
