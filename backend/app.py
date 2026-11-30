@@ -76,6 +76,16 @@ try:
 except Exception as _robot_import_error:   # Core يفضل شغال لو متطلبات الروبوت مش متثبتة
     print('WAHA robot module unavailable:', _robot_import_error)
 
+# فهم الملفات: رفع PDF/Word/صورة/نص + سؤال ملتزم بالمحتوى فقط
+_docs_ready = False
+try:
+    from backend.docqa.api import router as docs_router
+
+    app.include_router(docs_router)
+    _docs_ready = True
+except Exception as _docs_import_error:
+    print('WAHA documents module unavailable:', _docs_import_error)
+
 # صفحة الإعدادات الموحّدة (.env / المزوّدون / النماذج / البيانات / النظام)
 from backend.settings_api import router as settings_router  # noqa: E402
 app.include_router(settings_router)
@@ -332,7 +342,7 @@ def get_conversation(session_id:str):
     return {'session_id':session_id,'messages':[dict(r) for r in rows]}
 @app.get('/api/config')
 def config():
-    return {'ai_provider':os.getenv('AI_PROVIDER','hybrid'),'local_provider':os.getenv('LOCAL_PROVIDER','lmstudio'),'local_model':os.getenv('LOCAL_MODEL',''),'vision_provider':os.getenv('VISION_PROVIDER','lmstudio'),'vision_model':os.getenv('VISION_MODEL',''),'voice_enabled':False,'hermes_enabled':os.getenv('HERMES_ENABLED','true').lower()=='true','robot_enabled':_robot is not None}
+    return {'ai_provider':os.getenv('AI_PROVIDER','hybrid'),'local_provider':os.getenv('LOCAL_PROVIDER','lmstudio'),'local_model':os.getenv('LOCAL_MODEL',''),'vision_provider':os.getenv('VISION_PROVIDER','lmstudio'),'vision_model':os.getenv('VISION_MODEL',''),'voice_enabled':False,'hermes_enabled':os.getenv('HERMES_ENABLED','true').lower()=='true','robot_enabled':_robot is not None,'documents_enabled':_docs_ready}
 
 @app.on_event('startup')
 def startup():

@@ -112,6 +112,12 @@ Robot endpoints live under `/api/robot/*` — see [`docs/ROBOT.md`](docs/ROBOT.m
 | `GET /api/events` | List events |
 | `POST /api/events` | Save event |
 | `DELETE /api/events/{id}` | Delete event |
+| `POST /api/docs/upload` | Upload a PDF, Word, image, or text file for grounded Q&A |
+| `GET /api/docs` | List saved documents |
+| `POST /api/docs/ask` | Ask a question answered strictly from the file(s) |
+| `DELETE /api/docs/{id}` | Delete a document and its chunks |
+
+Document Q&A is documented in [`docs/DOCUMENTS.md`](docs/DOCUMENTS.md). It stores originals under `data/documents/`, extracts text locally for PDF/Word/text, uses the configured Vision provider for images/scanned pages, and refuses to invent information that is not in the file.
 
 ## 7. Current implementation status
 
@@ -123,6 +129,7 @@ Robot endpoints live under `/api/robot/*` — see [`docs/ROBOT.md`](docs/ROBOT.m
 - [x] SQLite events and conversation history
 - [x] Hermes API status probe and chat bridge
 - [x] MCP server with bounded camera/event tools
+- [x] Grounded document Q&A: PDF / Word / image / text upload, local storage, source-only answers
 - [ ] Frontend screens for event timeline, model configuration, and Hermes tool management
 - [ ] Object detector (YOLO/ONNX) and motion/event pipeline
 - [ ] Speech-to-text, ElevenLabs TTS, local TTS, wake word

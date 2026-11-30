@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Activity, AudioLines, Bot, Camera, CircleUserRound, Cpu, Eye, Mic, Power, Settings, ShieldCheck, Sparkles, Wifi, WifiOff } from "lucide-react";
+import { Activity, AudioLines, Bot, Camera, CircleUserRound, Cpu, Eye, FileText, Mic, Power, Settings, ShieldCheck, Sparkles, Wifi, WifiOff } from "lucide-react";
 import RobotPanel from "./components/RobotPanel";
+import DocsPanel from "./components/DocsPanel";
 import { CameraPage, FacesPage, VoicePage } from "./components/Pages";
 import SettingsPage from "./pages/SettingsPage";
 
@@ -23,7 +24,7 @@ export default function App() {
   const [replying, setReplying] = useState(false);
   const [chatMode, setChatMode] = useState("hybrid");
   const [sessionId] = useState(() => crypto.randomUUID());
-  const [page, setPage] = useState<"dashboard" | "camera" | "faces" | "voice" | "settings">("dashboard");
+  const [page, setPage] = useState<"dashboard" | "camera" | "faces" | "voice" | "docs" | "settings">("dashboard");
 
   async function refresh() {
     try {
@@ -109,7 +110,7 @@ export default function App() {
       <div className="brand"><div className="brand-mark"><Eye size={23}/></div><div><b>WAHA <span>AI EYE</span></b><small>PERSONAL AI COMPANION</small></div></div>
       <div className="side-label">WORKSPACE</div>
       <nav className="side-nav" aria-label="القائمة الرئيسية">
-        {([["dashboard","لوحة التحكم",Activity],["camera","الكاميرا والرؤية",Camera],["faces","الأشخاص والوجوه",CircleUserRound],["voice","الصوت والمحادثة",AudioLines],["settings","الإعدادات",Settings]] as const).map(([key,label,Icon]) => (
+        {([["dashboard","لوحة التحكم",Activity],["camera","الكاميرا والرؤية",Camera],["faces","الأشخاص والوجوه",CircleUserRound],["voice","الصوت والمحادثة",AudioLines],["docs","فهم الملفات",FileText],["settings","الإعدادات",Settings]] as const).map(([key,label,Icon]) => (
           <button type="button" className={`nav ${page === key ? "active" : ""}`} key={key} onClick={() => setPage(key)}><Icon size={18}/> {label}</button>
         ))}
       </nav>
@@ -118,13 +119,14 @@ export default function App() {
 
     <main className="main">
       <header className="topbar">
-        <div><div className="eyebrow"><span className="eyebrow-line"/> WAHA LABS / INTELLIGENCE</div><h1>{page === "dashboard" ? "لوحة التحكم" : page === "camera" ? "الكاميرا والرؤية" : page === "faces" ? "الأشخاص والوجوه" : page === "voice" ? "الصوت والمحادثة" : "الإعدادات"}</h1><p>مساحة تشغيل مساعدك البصري والصوتي</p></div>
+        <div><div className="eyebrow"><span className="eyebrow-line"/> WAHA LABS / INTELLIGENCE</div><h1>{page === "dashboard" ? "لوحة التحكم" : page === "camera" ? "الكاميرا والرؤية" : page === "faces" ? "الأشخاص والوجوه" : page === "voice" ? "الصوت والمحادثة" : page === "docs" ? "فهم الملفات" : "الإعدادات"}</h1><p>مساحة تشغيل مساعدك البصري والصوتي</p></div>
         <div className={`top-status ${health ? "online" : "offline"}`}><span className={`dot ${health ? "green" : "red"}`}></span>{health ? "محرك الرؤية متصل" : "بانتظار المحرك"}</div>
       </header>
       {backendError && <div className="notice"><WifiOff size={17}/>{backendError}</div>}
       {page === "camera" && <CameraPage />}
       {page === "faces" && <FacesPage />}
       {page === "voice" && <VoicePage />}
+      {page === "docs" && <DocsPanel />}
       {page === "settings" && <SettingsPage />}
       {page === "dashboard" && <>
       <section className="overview">
@@ -193,6 +195,14 @@ export default function App() {
           </section>
         </div>
       </div>
+
+      <div className="section-head"><span className="section-bar"/><h2>فهم الملفات</h2><p>ارفع PDF أو Word أو صورة أو نص واسأل عنه — من غير تأليف</p></div>
+      <section className="panel docs-shortcut">
+        <div className="panel-head"><div><h3><FileText size={18}/> أسأل روبوت عن ملف</h3><p>الملف بيتحفظ محليًا والرد ملتزم بمحتواه فقط</p></div><span className="tag">DOC QA</span></div>
+        <div className="camera-actions">
+          <button className="primary" onClick={() => setPage("docs")}><FileText size={15}/> ارفع ملف واسأل</button>
+        </div>
+      </section>
 
       <div className="section-head"><span className="section-bar"/><h2>التحكم والمحادثة</h2><p>أوامر الروبوت ومحادثة WAHA جنب بعض</p></div>
 
