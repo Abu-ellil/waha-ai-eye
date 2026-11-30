@@ -1,0 +1,10 @@
+# متطلبات وحدة الروبوت (backend/robot) — تُثبَّت إضافةً إلى backend/requirements.txt
+numpy>=2.0,<3
+opencv-contrib-python>=4.10          # YuNet + SFace يحتاجان contrib
+arabic-reshaper>=3.0,<4
+python-bidi>=0.6,<1
+edge-tts>=7.0,<8                      # اختياري: يحتاج إنترنت
+faster-whisper>=1.0,<2
+sounddevice>=0.5,<1
+pyezvizapi>=2.8,<3
+pycryptodome>=3.20

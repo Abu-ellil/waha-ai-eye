@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-electron/
+.venv/
+__pycache__/
+.env
+*.log
+.DS_Store
+data/
+backend-dist/
+release/
+build/
+.venv32-backup/
+tsconfig.tsbuildinfo
+backend/robot/greetings/*.wav

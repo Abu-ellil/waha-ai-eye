@@ -1,0 +1,67 @@
+{
+  "host": "192.168.1.7",
+  "bind": "192.168.1.2",
+  "time": "2026-11-29 04:54:11",
+  "results": [
+    {
+      "method": "rtsp-tcp-pcmu",
+      "ok": true,
+      "stage": "teardown",
+      "detail": "SETUP 200 (RTP/AVP/TCP;unicast;interleaved=4-5;ssrc=43274041;mode=\"play\") | PT=0 | 236/236 باكيت في 4.7s",
+      "sent_seconds": 4.7203475999995135,
+      "payload_type": 0,
+      "transport": "tcp",
+      "key": "1",
+      "word": "واحد",
+      "desc": "RTSP backchannel TCP + PCMU"
+    },
+    {
+      "method": "rtsp-udp-pcmu",
+      "ok": true,
+      "stage": "teardown",
+      "detail": "SETUP 200 (RTP/AVP;unicast;client_port=63767-63768;server_port=8200-8201;ssrc=48820d77;mode=\"play\") | PT=0 | 226/226 باكيت في 4.5s",
+      "sent_seconds": 4.520170799999505,
+      "payload_type": 0,
+      "transport": "udp",
+      "key": "2",
+      "word": "اتنين",
+      "desc": "RTSP backchannel UDP + PCMU"
+    },
+    {
+      "method": "rtsp-tcp-pcma",
+      "ok": true,
+      "stage": "teardown",
+      "detail": "SETUP 200 (RTP/AVP/TCP;unicast;interleaved=4-5;ssrc=6d26bde7;mode=\"play\") | PT=8 | 194/194 باكيت في 3.9s",
+      "sent_seconds": 3.880422400000498,
+      "payload_type": 8,
+      "transport": "tcp",
+      "key": "3",
+      "word": "تلاتة",
+      "desc": "RTSP backchannel TCP + PCMA"
+    },
+    {
+      "method": "rtsp-record",
+      "ok": false,
+      "stage": "announce",
+      "detail": "/talk: ConnectionError: RTSP: الكاميرا قفلت الاتصال | /h264/ch1/main/av_stream: ConnectionError: RTSP: الكاميرا قفلت الاتصال | /audio: ConnectionError: RTSP: الكاميرا قفلت الاتصال",
+      "sent_seconds": 0.0,
+      "payload_type": null,
+      "transport": "tcp",
+      "key": "4",
+      "word": "أربعة",
+      "desc": "RTSP ANNOUNCE/RECORD (زي ffmpeg -f rtsp)"
+    },
+    {
+      "method": "hcnetsdk-dll",
+      "ok": false,
+      "stage": "failed",
+      "detail": "  File \"D:\\WAHA_ROBOT\\camera_talk.py\", line 347, in <module> |     ct.load(); ct.login(); ct.open_talk() |                ^^^^^^^^^^ |   File \"D:\\WAHA_ROBOT\\camera_talk.py\", line 184, in login |     raise RuntimeError(f\"Login_V40 فشل: {self._err()}\") | RuntimeError: Login_V40 فشل: SDK error 41 (Resource allocation error.)",
+      "sent_seconds": 0.23406020000038552,
+      "payload_type": null,
+      "transport": "sdk",
+      "key": "5",
+      "word": "خمسة",
+      "desc": "HCNetSDK.dll Voice Talk (بايثون 32-bit)"
+    }
+  ]
+}
