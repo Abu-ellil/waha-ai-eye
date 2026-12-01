@@ -12,6 +12,7 @@ type Doc = {
 type Source = { doc_id: string; label: string; score: number; snippet: string };
 type Turn = { role: "user" | "assistant"; content: string; sources?: Source[] };
 type AskResult = { answer: string; sources: Source[]; found: boolean; grounded: boolean; provider: string };
+type DocsStatus = { models?: string[]; text_model?: string; model_locked?: boolean };
 
 const KIND_LABEL: Record<string, string> = {
   pdf: "PDF", docx: "Word", image: "صورة", text: "نص",
@@ -35,6 +36,9 @@ export default function DocsPanel() {
   const [questionError, setQuestionError] = useState("");
   const [notice, setNotice] = useState("");
   const [openText, setOpenText] = useState<Doc | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [model, setModel] = useState("");
+  const [modelNote, setModelNote] = useState("");
 
   async function refresh() {
     try {
@@ -42,7 +46,35 @@ export default function DocsPanel() {
       if (r.ok) setDocs((await r.json()).items || []);
     } catch { /* Core offline */ }
   }
-  useEffect(() => { refresh(); }, []);
+
+  async function loadStatus() {
+    try {
+      const r = await fetch(`${API}/api/docs/status`);
+      if (!r.ok) return;
+      const s = (await r.json()) as DocsStatus;
+      setModels(s.models || []);
+      setModel(s.model_locked ? s.text_model || "" : "");
+    } catch { /* Core offline */ }
+  }
+
+  useEffect(() => { refresh(); loadStatus(); }, []);
+
+  async function pickModel(value: string) {
+    setModel(value);
+    setModelNote("");
+    try {
+      const r = await fetch(`${API}/api/docs/model`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: value }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.detail || "تعذر حفظ الموديل.");
+      setModels(data.models || models);
+      setModelNote(value ? `اتثبّت: ${value} — بيشتغل فورًا` : "رجع الوضع التلقائي.");
+    } catch (err) {
+      setModelNote(err instanceof Error ? err.message : "تعذر الاتصال بـ Core.");
+    }
+  }
   useEffect(() => {
     if (!selected && docs.length) setSelected(docs[0].id);
   }, [docs, selected]);
@@ -147,6 +179,13 @@ export default function DocsPanel() {
         </form>
 
         <div className="doc-status" role="status" aria-live="polite">{notice}</div>
+
+        <label htmlFor={`${uid}-model`}>موديل الفهم (النص) — اختيارك إنت</label>
+        <select id={`${uid}-model`} value={model} onChange={e => pickModel(e.target.value)}>
+          <option value="">تلقائي — التطبيق يختار من المحمّل</option>
+          {models.map(m => <option key={m} value={m}>{m}</option>)}
+        </select>
+        <div className="hint">اختيارك بيتكتب في ‎.env‎ (DOCS_MODEL) وبيشتغل فورًا على الأسئلة والشرح والاختبار — من غير إعادة تشغيل. {modelNote}</div>
 
         <div className="section-head compact"><span className="section-bar"/><h2>ملفاتي</h2><p>{docs.length} ملف محفوظ</p></div>
         <ul className="doc-list">
