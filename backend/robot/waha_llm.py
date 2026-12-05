@@ -35,6 +35,7 @@ from waha_tts import CACHE, synth, play
 from waha_ask import find_mic, transcribe, record, _norm, wav_duration
 
 LLM_URL = os.getenv("WAHA_LLM_URL", "http://127.0.0.1:1234/v1")
+LLM_KEY = os.getenv("WAHA_LLM_KEY", "").strip()    # مفتاح اختياري — لسيرفرات OpenAI-compatible اللي بتطلب Authorization (راوترات)
 LLM_MODEL = os.getenv("WAHA_LLM", "auto")          # auto = استخدم أي موديل محمّل حالياً في LM Studio
 LMS_CLI = Path(os.getenv("WAHA_LMS_CLI", str(Path(os.path.expanduser("~")) / ".lmstudio" / "bin" / "lms.exe")))
 TALK_LISTEN = float(os.getenv("TALK_LISTEN", "6.0"))   # أقصى مدة استماع للجملة (بيقطع على السكوت)
@@ -135,12 +136,19 @@ class Brain:
         self.ready = threading.Event()
         self.last_latency = 0.0
         self.lock = threading.Lock()
+        self._no_stream = False            # السيرفر رفض الـ streaming → كل الطلبات الجاية من غير بث
         threading.Thread(target=self._prepare, daemon=True).start()
+
+    @staticmethod
+    def _auth_headers() -> dict:
+        """هيدرز Authorization — لسيرفرات اللي بتطلب مفتاح (WAHA_LLM_KEY)"""
+        return {"Authorization": f"Bearer {LLM_KEY}"} if LLM_KEY else {}
 
     # ---- تجهيز ----
     def _models(self, timeout: float = 3.0):
         try:
-            with urllib.request.urlopen(f"{self.base}/models", timeout=timeout) as r:
+            req = urllib.request.Request(f"{self.base}/models", headers=self._auth_headers())
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.load(r).get("data", [])
             return [{"id": m.get("id"), "vision": bool(m.get("vision", False))} for m in data]
         except Exception:  # noqa: BLE001
@@ -209,6 +217,12 @@ class Brain:
                 models = self._models(15)
                 if models is None:
                     raise RuntimeError("سيرفر LM Studio ماردّش (port 1234)")
+            # راوتر متوافق مع OpenAI (زي freellmapi) بيعلن موديل «auto» يوجّه لأحسن موديل متاح — استخدمه مباشرة من غير منطق LM Studio
+            if self.auto_model and any(m.get("id") == "auto" for m in models):
+                self.model = "auto"
+                self.available = True
+                self.log("🧠 الدماغ (الراوتر): auto جاهز")
+                return
             loaded = self._loaded()
             catalog = self._catalog()
             if loaded is not None:
@@ -275,10 +289,40 @@ class Brain:
         self.log(f"🧠 {self.model} رجع محمّل ({time.perf_counter() - t0:.0f}s)")
         return True
 
+    def _once(self, payload: dict, on_sentence=None) -> str:
+        """طلب واحد من غير streaming — لسيرفرات بترجّع 502 على stream=true (بعض الراوترات)."""
+        body = dict(payload)
+        body["stream"] = False
+        t0 = time.perf_counter()
+        try:
+            return self._once_post(body, on_sentence)
+        except urllib.error.HTTPError as e:
+            if e.code == 400 and "reasoning_effort" in body:
+                body.pop("reasoning_effort")
+                return self._once_post(body, on_sentence)
+            raise
+        finally:
+            self.last_latency = time.perf_counter() - t0
+
+    def _once_post(self, body: dict, on_sentence=None) -> str:
+        req = urllib.request.Request(f"{self.base}/chat/completions", data=json.dumps(body).encode("utf-8"),
+                                     headers={**self._auth_headers(), "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+            item = json.load(r)
+        if isinstance(item, dict) and item.get("error"):
+            raise RuntimeError(str(item["error"])[:200])
+        text = ((item.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        text = clean_for_tts(text)
+        if text and on_sentence:
+            done, tail = split_sentences(text)
+            for s in (done or [tail or text]):
+                on_sentence(clean_for_tts(s))
+        return text
+
     def _stream_once(self, payload: dict, on_sentence):
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(f"{self.base}/chat/completions", data=body,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={**self._auth_headers(), "Content-Type": "application/json"})
         full, rest = [], ""
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
             for raw in r:
@@ -318,6 +362,10 @@ class Brain:
                    "temperature": temperature, "max_tokens": max_tokens,
                    "reasoning_effort": "none"}   # بيمنع qwen3.5 من تبديد التوكنز على thinking
         t0 = time.perf_counter()
+        if self._no_stream:              # السيرفر ده رفض الـ streaming قبل كده → من غير بث على طول
+            text = self._once(payload, on_sentence)
+            self.last_latency = time.perf_counter() - t0
+            return text
         try:
             full, rest = self._stream_once(payload, on_sentence)
         except urllib.error.HTTPError as e:
@@ -333,6 +381,13 @@ class Brain:
                 self.log("🧠 الموديل مش بيقبل reasoning_effort → إعادة من غيره")
                 payload.pop("reasoning_effort")
                 full, rest = self._stream_once(payload, on_sentence)
+            elif e.code in (502, 503, 504):
+                # راوترات زي freellmapi بترجّع 502 على stream=true → نجرّب من غير بث ونثبّت الوضع
+                self.log("🧠 السيرفر رفض الـ streaming → تبديل لوضع من غير بث")
+                self._no_stream = True
+                text = self._once(payload, on_sentence)
+                self.last_latency = time.perf_counter() - t0
+                return text
             else:
                 # الموديل ممكن يكون اتحمّل مكانه موديل تاني (لزم نحدّث الـ id)
                 loaded = self._loaded() or []
